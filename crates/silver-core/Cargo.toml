@@ -1,0 +1,16 @@
+[package]
+name = "silver-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust domain engine, visual-to-regex compiler, SQLite WAL storage, split math, and Rule Pack schema for Silver."
+
+[dependencies]
+chrono.workspace = true
+hex.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
