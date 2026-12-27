@@ -48,31 +48,36 @@ pub fn handle_global_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool 
     false
 }
 
-fn scene_demo_ledger(s: &mut AppState) {
+fn seed_scene_demo(s: &mut AppState) {
     s.load_demo_dataset();
+    s.toast = None;
+}
+
+fn scene_demo_ledger(s: &mut AppState) {
+    seed_scene_demo(s);
     s.tab = Tab::Spend;
     s.theme = ThemeMode::Dark;
 }
 
 fn scene_light_ledger(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tab = Tab::Spend;
     s.theme = ThemeMode::Light;
 }
 
 fn scene_inbox(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tab = Tab::Inbox;
     s.theme = ThemeMode::Dark;
 }
 
 fn scene_tutorial(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.open_tutorial();
 }
 
 fn scene_rule_builder(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tutorial_completed = true;
     if let Some(bca_notif) = s
         .notifications
@@ -102,7 +107,7 @@ fn scene_rule_builder(s: &mut AppState) {
 }
 
 fn scene_friends(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tab = Tab::Friends;
     if let Some(first) = s.friend_balances.first().map(|f| f.friend.id) {
         s.expanded_friend_id = Some(first);
@@ -111,7 +116,7 @@ fn scene_friends(s: &mut AppState) {
 }
 
 fn scene_split_modal(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tab = Tab::Spend;
     if let Some(tx_id) = s
         .transactions
@@ -124,7 +129,7 @@ fn scene_split_modal(s: &mut AppState) {
 }
 
 fn scene_settings(s: &mut AppState) {
-    s.load_demo_dataset();
+    seed_scene_demo(s);
     s.tab = Tab::Settings;
     s.show_sideload_guide = true;
     s.host_status.listener_killed = true;

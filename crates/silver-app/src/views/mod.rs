@@ -44,7 +44,7 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(builder::builder_view(s, p, light_angle));
         root = root.child(builder_el);
         if let Some((ref msg, accent)) = s.toast {
-            root = root.child(toast_overlay(msg, accent, p, top + 12.0, light_angle));
+            root = root.child(toast_overlay(msg, accent, p, bottom_inset + 64.0, light_angle));
         }
         return root;
     }
@@ -118,7 +118,7 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     if let Some((ref msg, accent)) = s.toast {
-        root = root.child(toast_overlay(msg, accent, p, top + 58.0, light_angle));
+        root = root.child(toast_overlay(msg, accent, p, bottom_inset + 64.0, light_angle));
     }
 
     root
@@ -222,10 +222,13 @@ fn top_header(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
 
 fn kill_detection_banner(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     let oem = s.host_status.oem_manufacturer.clone();
-    let reason = if s.host_status.listener_exit_reason.is_empty() {
-        "System kill".to_string()
-    } else {
-        s.host_status.listener_exit_reason.clone()
+    let reason = match s.host_status.listener_exit_reason.as_str() {
+        "REASON_LOW_MEMORY" => "Low memory",
+        "REASON_OTHER" => "System kill",
+        "REASON_EXCESSIVE_RESOURCE_USAGE" => "Battery manager",
+        "REASON_FREEZER" => "App freezer",
+        "" => "System kill",
+        other => other,
     };
     let url = s.host_status.dontkillmyapp_url.clone();
 
@@ -239,10 +242,14 @@ fn kill_detection_banner(s: &AppState, p: SilverPalette, light_angle: f32) -> El
                 .w_full()
                 .justify_between()
                 .center_y()
+                .gap(10.0)
                 .child(
-                    text(format!("Background listener paused ({reason})"))
+                    text(format!("Listener paused · {reason}"))
                         .font(fonts::CARD_TITLE)
-                        .color(p.gold),
+                        .color(p.gold)
+                        .grow(1.0)
+                        .shrink()
+                        .wrap(),
                 )
                 .child(
                     text("Dismiss")
@@ -254,7 +261,7 @@ fn kill_detection_banner(s: &AppState, p: SilverPalette, light_angle: f32) -> El
         )
         .child(
             text(format!(
-                "{oem} killed Silver's :listener process. Follow the quick battery checklist or enable silent keep-alive."
+                "{oem} stopped Silver's :listener process. Follow the battery checklist or enable silent keep-alive."
             ))
             .w_full()
             .wrap()
@@ -395,7 +402,7 @@ fn toast_overlay(
     msg: &str,
     accent: BezelAccent,
     p: SilverPalette,
-    top_y: f32,
+    bottom_offset: f32,
     light_angle: f32,
 ) -> El {
     let text_col = match accent {
@@ -413,7 +420,13 @@ fn toast_overlay(
             .center_y()
             .fill(p.surface)
             .on_press(|st: &mut AppState| st.toast = None)
-            .child(text(msg.to_string()).font(fonts::CAPTION).color(text_col))
+            .child(
+                text(msg.to_string())
+                    .font(fonts::CAPTION)
+                    .color(text_col)
+                    .shrink()
+                    .wrap(),
+            )
             .child(text("×").font(fonts::CAPTION).color(p.text_muted)),
         p,
         accent,
@@ -422,12 +435,14 @@ fn toast_overlay(
         light_angle,
     );
 
-    el()
-        .absolute(0.0, top_y)
+    col()
+        .absolute(0.0, 0.0)
         .w_full()
+        .h_full()
+        .justify_end()
         .px(16.0)
-        .center()
-        .child(pill)
+        .pb(bottom_offset)
+        .child(el().w_full().center().child(pill))
 }
 
 // ---------- Shared Silver Etch UI Primitives ----------
@@ -501,6 +516,7 @@ pub fn etched_text_field(
 ) -> El {
     let field = text_input(edit, style)
         .key(key.into())
+        .label(placeholder)
         .w_full()
         .h(height)
         .px(12.0)

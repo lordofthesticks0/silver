@@ -31,32 +31,32 @@ pub fn split_modal_overlay(
     let total_f = modal.total_amount_minor.max(1) as f32;
     let your_ratio = (your_share as f32 / total_f).clamp(0.0, 1.0);
     let friend_ratio = (friend_total as f32 / total_f).clamp(0.0, 1.0);
-    let bar_width = 300.0;
-
     // 120 Hz spring-animated proportion bar splitting Your Share vs Friends Owe You
-    let split_bar = row()
+    let mut split_bar = row()
         .key("split-proportion-bar")
-        .w(bar_width)
+        .w_full()
         .h(6.0)
         .gap(3.0)
         .child(
             el()
                 .key("your-share-bar")
-                .w((bar_width * your_ratio).max(6.0))
+                .grow(your_ratio.max(0.04))
                 .h(6.0)
                 .radius(3.0)
                 .fill(p.text_primary)
                 .motion(Spring::new(0.28, 0.82)),
-        )
-        .child(
+        );
+    if friend_ratio > 0.001 {
+        split_bar = split_bar.child(
             el()
                 .key("friend-share-bar")
-                .w((bar_width * friend_ratio).max(0.0))
+                .grow(friend_ratio)
                 .h(6.0)
                 .radius(3.0)
                 .fill(p.gold)
                 .motion(Spring::new(0.28, 0.82)),
         );
+    }
 
     let mode_row = row()
         .w_full()

@@ -263,6 +263,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         .w_full()
                         .justify_between()
                         .center_y()
+                        .gap(10.0)
                         .press(p.surface_pressed)
                         .on_press(move |st: &mut AppState| {
                             if st.expanded_friend_id == Some(fid) {
@@ -274,6 +275,8 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         })
                         .child(
                             col()
+                                .grow(1.0)
+                                .shrink()
                                 .gap(2.0)
                                 .child(
                                     text(fb.friend.name.clone())
@@ -282,6 +285,8 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                                 )
                                 .child(
                                     text(sub_label)
+                                        .w_full()
+                                        .wrap()
                                         .font(fonts::CAPTION)
                                         .color(p.text_secondary),
                                 ),

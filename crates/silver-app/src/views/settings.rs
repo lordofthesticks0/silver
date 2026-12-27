@@ -132,7 +132,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 ),
         )
         .child(
-            text("Runs in an isolated `:listener` process with zero Rune/GPU memory so Android keeps capturing selected alerts even after you swipe Silver away.")
+            text("Runs in an isolated :listener process with zero Rune/GPU memory so Android keeps capturing selected alerts even after you swipe Silver away.")
                 .w_full()
                 .wrap()
                 .font(fonts::CAPTION)
@@ -262,7 +262,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .child(
                     text(adb_cmd)
                         .w_full()
-                        .wrap()
+                        .wrap_anywhere()
                         .font(fonts::CODE)
                         .color(p.text_muted),
                 )

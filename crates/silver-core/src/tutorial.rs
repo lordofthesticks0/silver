@@ -73,9 +73,9 @@ impl TutorialStep {
 
     pub fn instruction(self) -> &'static str {
         match self {
-            Self::MarkAmount => "Tap `35.000` to mark it as the Amount. Notice how all 3 notifications match at first — including the promo and failed alert.",
-            Self::AddAnchors => "Now tap `Pembayaran` and `berhasil` as Anchors. Watch the promo and failed payment drop out immediately in real time.",
-            Self::MergeTokens => "Optional tip: tap `Rp` then Merge Next to join `Rp` + `.` into one `Rp.` token (you can unmerge anytime), or tap Finish.",
+            Self::MarkAmount => "Tap 35.000 to mark it as the Amount. Notice how all 3 notifications match at first — including the promo and failed alert.",
+            Self::AddAnchors => "Now tap Pembayaran and berhasil as Anchors. Watch the promo and failed payment drop out immediately in real time.",
+            Self::MergeTokens => "Optional tip: tap Rp then Merge Next to join Rp + . into one Rp. token (you can unmerge anytime), or tap Finish.",
             Self::Complete => "Your rule matches only the real payment and ignores promos & failures. Ready for your Inbox!",
         }
     }

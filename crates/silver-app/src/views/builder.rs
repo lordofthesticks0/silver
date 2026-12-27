@@ -360,7 +360,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .gap(8.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], p.subtle_rim)
                 .child(
-                    text(format!("Selected token: `{}`", sel_tok.text))
+                    text(format!("Selected: {}", sel_tok.text))
                         .font(fonts::CAPTION)
                         .color(p.text_secondary),
                 )
@@ -377,13 +377,14 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .padding(14.0)
         .gap(10.0)
         .child(
-            row()
+            col()
                 .w_full()
-                .justify_between()
-                .center_y()
+                .gap(2.0)
                 .child(section_label("TAP TOKENS TO MARK ROLES", p))
                 .child(
-                    text("Tap to cycle · Merge adjacent")
+                    text("Tap chips to assign roles · select to merge adjacent tokens")
+                        .w_full()
+                        .wrap()
                         .font(fonts::CAPTION)
                         .color(p.text_muted),
                 ),
@@ -455,7 +456,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             .child(
                 text(b.compiled_regex.clone())
                     .w_full()
-                    .wrap()
+                    .wrap_anywhere()
                     .font(fonts::CODE)
                     .color(p.text_secondary),
             );
