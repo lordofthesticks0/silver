@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Silver</string>
+    <string name="listener_service_name">Silver Notification Capture</string>
+    <string name="keep_alive_channel_name">Background Capture</string>
+    <string name="keep_alive_channel_desc">Silent status notification that helps keep Silver listening on aggressive battery managers.</string>
+    <string name="keep_alive_title">Silver listening locally</string>
+    <string name="keep_alive_text">Recording selected payment notifications on-device.</string>
+</resources>

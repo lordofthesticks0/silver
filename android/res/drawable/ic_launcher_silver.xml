@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pitch-black lacquer tile -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+    <!-- Etched silver outer bezel ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFE4E8EF"
+        android:strokeWidth="2.5"
+        android:pathData="M24,18 H84 A6,6 0 0,1 90,24 V84 A6,6 0 0,1 84,90 H24 A6,6 0 0,1 18,84 V24 A6,6 0 0,1 24,18 Z" />
+    <!-- Subtle inner metallic glint -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF8A92A0"
+        android:strokeWidth="1.2"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+    <!-- Silver 'S' monogram -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF5F6F8"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M62.5,41.5 C60.2,38.4 57.1,37.0 53.6,37.0 C47.8,37.0 44.3,40.0 44.3,44.4 C44.3,48.8 48.0,50.8 53.8,52.2 C59.8,53.6 63.6,55.8 63.6,60.8 C63.6,65.7 59.4,69.0 53.4,69.0 C49.1,69.0 45.6,67.3 43.6,64.2" />
+</vector>

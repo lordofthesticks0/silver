@@ -1,0 +1,11 @@
+/target
+/dist
+*.apk
+*.aab
+*.keystore
+*.jks
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+/snaps

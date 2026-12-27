@@ -1,0 +1,13 @@
+[android]
+package = "silver-app"
+lib_name = "silver_app"
+activity = ".SilverActivity"
+manifest = "android/AndroidManifest.xml"
+res = "android/res"
+sources = ["android/src/main/java"]
+proguard_rules = ["android/proguard-rules.pro"]
+abis = ["arm64-v8a"]
+min_sdk = 26
+compile_sdk = 35
+out_dir = "dist/android"
+compact = true
