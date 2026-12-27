@@ -91,7 +91,7 @@ class SilverActivity : RuneActivity() {
         val cmdFile = File(filesDir, CMD_FILENAME)
         if (!cmdFile.exists()) return
         val raw = runCatching { cmdFile.readText() }.getOrNull() ?: return
-        runCatching { cmdFile.delete() }
+        try { cmdFile.delete() } catch (_: Throwable) {}
 
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
         val id = obj.optLong("id", 0L)
@@ -120,7 +120,7 @@ class SilverActivity : RuneActivity() {
         val fallbackIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         val started = detailIntent?.let { runCatching { startActivity(it) }.isSuccess } ?: false
         if (!started) {
-            runCatching { startActivity(fallbackIntent) }
+            try { startActivity(fallbackIntent) } catch (_: Throwable) {}
         }
     }
 
@@ -128,16 +128,16 @@ class SilverActivity : RuneActivity() {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", packageName, null)
         }
-        runCatching { startActivity(intent) }
+        try { startActivity(intent) } catch (_: Throwable) {}
     }
 
     private fun setKeepAlive(enabled: Boolean) {
         ioExecutor.execute {
-            runCatching {
+            try {
                 SilverDbHelper(applicationContext).useDb { db ->
                     db.setSetting(SilverDbHelper.KEY_KEEP_ALIVE, if (enabled) "1" else "0")
                 }
-            }
+            } catch (_: Throwable) {}
             mainHandler.post {
                 if (enabled && Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -152,11 +152,11 @@ class SilverActivity : RuneActivity() {
 
     private fun dismissKillBanner(timestampMs: Long) {
         ioExecutor.execute {
-            runCatching {
+            try {
                 SilverDbHelper(applicationContext).useDb { db ->
                     db.setSetting(SilverDbHelper.KEY_DISMISSED_KILL_TS, timestampMs.toString())
                 }
-            }
+            } catch (_: Throwable) {}
             publishAndroidStatusSync(includeInstalledApps = false)
         }
     }
@@ -294,7 +294,7 @@ class SilverActivity : RuneActivity() {
         return try {
             block(this)
         } finally {
-            runCatching { close() }
+            try { close() } catch (_: Throwable) {}
         }
     }
 

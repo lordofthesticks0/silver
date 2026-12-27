@@ -9,7 +9,7 @@
         android:targetSdkVersion="35" />
 
     <!--
-        100% Local & Private: intentionally NO android.permission.INTERNET.
+        100% Local & Private: intentionally omits any network or internet permission.
         Only permissions required for local opt-in keep-alive silent notification
         on aggressive OEMs are declared here.
     -->

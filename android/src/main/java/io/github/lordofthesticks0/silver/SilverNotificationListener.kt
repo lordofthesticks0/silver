@@ -101,7 +101,7 @@ class SilverNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        runCatching { dbHelper?.close() }
+        try { dbHelper?.close() } catch (_: Throwable) {}
         dbHelper = null
         super.onDestroy()
     }
@@ -113,9 +113,9 @@ class SilverNotificationListener : NotificationListenerService() {
 
     private fun applyKeepAliveForeground(enabled: Boolean) {
         if (!enabled) {
-            runCatching {
+            try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
-            }
+            } catch (_: Throwable) {}
             return
         }
 
