@@ -1,41 +1,61 @@
-use rune::{col, el, row, text, El};
+use std::f32::consts::PI;
+
+use rune::{col, el, icon, row, text, El, Haptic, Tx};
 use silver_core::model::SplitStatus;
 use silver_core::number::format_amount_minor;
 
-use crate::shader::etched_chip;
+use crate::icons;
+use crate::motion;
 use crate::state::{AppState, FriendsSegment};
-use crate::theme::{fonts, BezelAccent, SilverPalette};
+use crate::theme::{fonts, radii, space, BezelAccent, SilverPalette};
 use crate::views::{
-    etched_action_button, etched_card, etched_pill_button, etched_text_field,
-    format_timestamp_short, modal_backdrop, section_label,
+    avatar_circle, bottom_sheet, flat_card, flat_text_field, format_currency_parts,
+    format_timestamp_short, hero_card, inline_pill, primary_cta_button, section_label,
+    segmented_control, silver_checkbox, tonal_button,
 };
 
 pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     let cur = &s.summary.currency;
     let total_owed = s.summary.total_owed_to_you_minor;
+    let (cur_prefix, digits) = format_currency_parts(total_owed, cur);
 
-    // Total Owes You hero card in warm champagne brass / gold
-    let hero = col()
+    // 1. Friends Hero Card (sole Tier-1 WGSL SDF bezel on Friends — Gold strictly for owed money)
+    let hero_inner = col()
         .key("friends-hero")
         .w_full()
-        .padding(18.0)
+        .padding(space::CARD_PAD)
         .gap(8.0)
         .child(section_label("TOTAL OWED TO YOU", p))
         .child(
-            text(format_amount_minor(total_owed, cur))
-                .font(fonts::HERO_AMOUNT)
-                .color(if total_owed > 0 { p.gold } else { p.text_primary }),
+            row()
+                .gap(6.0)
+                .items_end()
+                .child(
+                    text(cur_prefix)
+                        .font(fonts::HERO_CURRENCY)
+                        .color(if total_owed > 0 {
+                            p.gold.alpha(0.72)
+                        } else {
+                            p.text_muted
+                        })
+                        .pb(5.0),
+                )
+                .child(
+                    text(digits)
+                        .font(fonts::HERO_AMOUNT)
+                        .color(if total_owed > 0 { p.gold } else { p.text_primary }),
+                ),
         )
         .child(
-            text("Link an incoming transfer or tap Mark paid when someone pays you back. Repayments never inflate your personal income.")
+            text("Link an incoming transfer or mark paid to settle without inflating personal income.")
                 .w_full()
                 .wrap()
                 .font(fonts::CAPTION)
                 .color(p.text_secondary),
         );
 
-    let hero_card = etched_card(
-        hero,
+    let hero = hero_card(
+        hero_inner,
         p,
         if total_owed > 0 {
             BezelAccent::Gold
@@ -43,10 +63,11 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             BezelAccent::Silver
         },
         &s.light_dir,
-        0.0,
-    );
+        &s.friends_pulse,
+    )
+    .transition(motion::card_enter());
 
-    // Segment switcher: Owes you / Settled
+    // 2. Real segmented control (Owes you / Settled) with sliding thumb
     let owes_count = s
         .friend_balances
         .iter()
@@ -58,85 +79,62 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .filter(|f| f.owes_you_minor == 0)
         .count();
 
-    let seg_row = row()
-        .w_full()
-        .gap(8.0)
-        .child(
-            etched_pill_button(
-                "seg-owes-you",
-                format!("Owes you ({owes_count})"),
-                p,
-                if s.friends_segment == FriendsSegment::OwesYou {
-                    BezelAccent::Gold
-                } else {
-                    BezelAccent::Subtle
-                },
-                if s.friends_segment == FriendsSegment::OwesYou {
-                    p.gold
-                } else {
-                    p.text_secondary
-                },
-                light_angle,
-            )
-            .grow(1.0)
-            .on_press(|st: &mut AppState| st.friends_segment = FriendsSegment::OwesYou),
-        )
-        .child(
-            etched_pill_button(
-                "seg-settled",
-                format!("Settled ({settled_count})"),
-                p,
-                if s.friends_segment == FriendsSegment::Settled {
-                    BezelAccent::Verdigris
-                } else {
-                    BezelAccent::Subtle
-                },
-                if s.friends_segment == FriendsSegment::Settled {
-                    p.verdigris
-                } else {
-                    p.text_secondary
-                },
-                light_angle,
-            )
-            .grow(1.0)
-            .on_press(|st: &mut AppState| st.friends_segment = FriendsSegment::Settled),
-        );
+    let seg_opts = [
+        (
+            FriendsSegment::OwesYou,
+            "seg-owes-you",
+            format!("Owes you ({owes_count})"),
+        ),
+        (
+            FriendsSegment::Settled,
+            "seg-settled",
+            format!("Settled ({settled_count})"),
+        ),
+    ];
+    let seg_row = segmented_control(
+        "friends-seg",
+        &seg_opts,
+        s.friends_segment,
+        p,
+        |st, seg, tx| {
+            tx.haptic(Haptic::Selection);
+            st.friends_segment = seg;
+        },
+    );
 
     let mut content = col()
         .w_full()
-        .gap(12.0)
-        .child(hero_card)
+        .gap(space::GROUP_GAP)
+        .child(hero)
         .child(seg_row);
 
-    // Inline Add Friend form
+    // Inline Add Friend form (smooth height reveal)
     if s.show_add_friend {
-        let name_field = etched_text_field(
+        let name_field = flat_text_field(
             "new-friend-name",
             &s.new_friend_name,
             "Friend's name (e.g. Budi)",
             fonts::BODY,
             p,
-            light_angle,
-            40.0,
+            42.0,
         )
         .on_edit(|st: &mut AppState| &mut st.new_friend_name);
 
-        let notes_field = etched_text_field(
+        let notes_field = flat_text_field(
             "new-friend-notes",
             &s.new_friend_notes,
             "Optional note (e.g. BCA / GoPay)",
             fonts::CAPTION,
             p,
-            light_angle,
-            38.0,
+            40.0,
         )
         .on_edit(|st: &mut AppState| &mut st.new_friend_notes);
 
         let add_card = col()
             .key("add-friend-card")
             .w_full()
-            .padding(14.0)
-            .gap(8.0)
+            .padding(space::CARD_PAD)
+            .gap(10.0)
             .child(section_label("ADD FRIEND", p))
             .child(name_field)
             .child(notes_field)
@@ -145,40 +143,21 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                     .w_full()
                     .gap(8.0)
                     .child(
-                        etched_action_button(
-                            "add-friend-save",
-                            "Save Friend",
-                            p,
-                            BezelAccent::Gold,
-                            p.gold,
-                            light_angle,
-                        )
-                        .grow(1.0)
-                        .on_press(|st: &mut AppState| st.add_friend_from_form()),
+                        primary_cta_button("add-friend-save", "Save Friend", p, light_angle)
+                            .grow(1.0)
+                            .h(40.0)
+                            .on_press(|st: &mut AppState| st.add_friend_from_form()),
                     )
                     .child(
-                        etched_pill_button(
-                            "add-friend-cancel",
-                            "Cancel",
-                            p,
-                            BezelAccent::Subtle,
-                            p.text_secondary,
-                            light_angle,
-                        )
-                        .h(42.0)
-                        .on_press(|st: &mut AppState| st.show_add_friend = false),
+                        tonal_button("add-friend-cancel", "Cancel", p, None)
+                            .h(40.0)
+                            .on_press(|st: &mut AppState| st.show_add_friend = false),
                     ),
             );
-        content = content.child(etched_card(
-            add_card,
-            p,
-            BezelAccent::Gold,
-            &s.light_dir,
-            0.0,
-        ));
+        content = content.child(flat_card(add_card, p).transition(motion::card_enter()));
     }
 
-    // Filtered Friend Cards
+    // 3. Friend Rows inside flat elevation cards
     let visible: Vec<_> = s
         .friend_balances
         .iter()
@@ -197,20 +176,21 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         };
         let empty = col()
             .w_full()
-            .padding(16.0)
+            .padding(20.0)
             .child(text(msg).w_full().wrap().font(fonts::BODY).color(p.text_secondary));
-        content = content.child(etched_card(empty, p, BezelAccent::Subtle, &s.light_dir, 0.0));
+        content = content.child(flat_card(empty, p));
     } else {
-        for fb in visible {
+        for (idx, fb) in visible.into_iter().enumerate() {
             let fid = fb.friend.id;
             let fname = fb.friend.name.clone();
             let expanded = s.expanded_friend_id == Some(fid);
             let owes = fb.owes_you_minor > 0;
             let pulsed = s.verdigris_pulse_active && s.verdigris_pulse_friend_id == Some(fid);
 
-            let (accent, amount_text, amount_color, sub_label) = if pulsed {
+            let (avatar_bg, avatar_fg, amount_text, amount_color, sub_label) = if pulsed {
                 (
-                    BezelAccent::Verdigris,
+                    p.verdigris_tint,
+                    p.verdigris,
                     if owes {
                         format_amount_minor(fb.owes_you_minor, &fb.currency)
                     } else {
@@ -221,23 +201,25 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 )
             } else if owes {
                 (
-                    BezelAccent::Gold,
+                    p.gold_tint,
+                    p.gold,
                     format_amount_minor(fb.owes_you_minor, &fb.currency),
                     p.gold,
                     format!(
-                        "{} unpaid {} · {}",
+                        "{} unpaid {}{}",
                         fb.unpaid_count,
                         if fb.unpaid_count == 1 { "item" } else { "items" },
                         if fb.friend.notes.is_empty() {
-                            "Owes you"
+                            String::new()
                         } else {
-                            &fb.friend.notes
+                            format!(" · {}", fb.friend.notes)
                         }
                     ),
                 )
             } else {
                 (
-                    BezelAccent::Subtle,
+                    p.verdigris_tint,
+                    p.verdigris,
                     "Settled".to_string(),
                     p.verdigris,
                     if fb.settled_count > 0 {
@@ -252,116 +234,112 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 )
             };
 
-            let mut card = col()
-                .key(format!("friend-card-{fid}"))
+            let header_row = row()
+                .key(format!("friend-header-{fid}"))
                 .w_full()
-                .padding(14.0)
-                .gap(10.0)
+                .px(14.0)
+                .py(13.0)
+                .justify_between()
+                .center_y()
+                .gap(12.0)
+                .press(p.surface_pressed)
+                .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.haptic(Haptic::Selection);
+                    if st.expanded_friend_id == Some(fid) {
+                        st.expanded_friend_id = None;
+                    } else {
+                        st.expanded_friend_id = Some(fid);
+                    }
+                    st.refresh_all();
+                })
+                .child(avatar_circle(&fb.friend.name, avatar_bg, avatar_fg, 38.0))
                 .child(
-                    row()
-                        .key(format!("friend-header-{fid}"))
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .gap(10.0)
-                        .press(p.surface_pressed)
-                        .on_press(move |st: &mut AppState| {
-                            if st.expanded_friend_id == Some(fid) {
-                                st.expanded_friend_id = None;
-                            } else {
-                                st.expanded_friend_id = Some(fid);
-                            }
-                            st.refresh_all();
-                        })
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .gap(2.0)
                         .child(
-                            col()
-                                .grow(1.0)
-                                .shrink()
-                                .gap(2.0)
-                                .child(
-                                    text(fb.friend.name.clone())
-                                        .font(fonts::CARD_TITLE)
-                                        .color(p.text_primary),
-                                )
-                                .child(
-                                    text(sub_label)
-                                        .w_full()
-                                        .wrap()
-                                        .font(fonts::CAPTION)
-                                        .color(p.text_secondary),
-                                ),
+                            text(fb.friend.name.clone())
+                                .font(fonts::CARD_TITLE)
+                                .color(p.text_primary),
                         )
                         .child(
-                            col()
-                                .gap(2.0)
-                                .child(
-                                    text(amount_text)
-                                        .font(fonts::AMOUNT_MD)
-                                        .color(amount_color),
-                                )
-                                .child(
-                                    text(if expanded { "Hide ▴" } else { "Details ▾" })
-                                        .font(fonts::CAPTION)
-                                        .color(p.text_muted),
-                                ),
+                            text(sub_label)
+                                .w_full()
+                                .wrap()
+                                .font(fonts::CAPTION)
+                                .color(p.text_secondary),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text(amount_text)
+                                .font(fonts::AMOUNT_MD)
+                                .color(amount_color),
+                        )
+                        .child(
+                            icon(&icons::CHEVRON_DOWN, 16.0)
+                                .color(p.text_muted)
+                                .rotate(if expanded { PI } else { 0.0 })
+                                .rotate_motion(motion::UI),
                         ),
                 );
 
-            if expanded {
-                let mut detail = col()
-                    .w_full()
-                    .pt(8.0)
-                    .gap(8.0)
-                    .border_sides([1.0, 0.0, 0.0, 0.0], p.subtle_rim);
+            let mut detail_inner = col()
+                .w_full()
+                .px(14.0)
+                .pt(10.0)
+                .pb(14.0)
+                .gap(10.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
 
+            if expanded {
                 if owes {
                     let fname_for_all = fname.clone();
                     let fname_for_link = fname.clone();
-                    detail = detail.child(
+                    detail_inner = detail_inner.child(
                         row()
                             .w_full()
                             .gap(8.0)
                             .child(
-                                etched_pill_button(
+                                // Mark all paid = Verdigris tonal fill (zero gold button!)
+                                tonal_button(
                                     format!("mark-all-paid-{fid}"),
                                     "Mark all paid",
                                     p,
-                                    BezelAccent::Verdigris,
-                                    p.verdigris,
-                                    light_angle,
+                                    Some(BezelAccent::Verdigris),
                                 )
                                 .grow(1.0)
-                                .on_press(move |st: &mut AppState| {
+                                .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                                    tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
                                     st.mark_all_paid_for_friend(fid, &fname_for_all);
                                 }),
                             )
                             .child(
-                                etched_pill_button(
-                                    format!("link-income-{fid}"),
-                                    "Link income",
-                                    p,
-                                    BezelAccent::Gold,
-                                    p.gold,
-                                    light_angle,
-                                )
-                                .grow(1.0)
-                                .on_press(move |st: &mut AppState| {
-                                    st.open_link_repayment_modal(fid, fname_for_link.clone());
-                                }),
+                                // Link income = Neutral silver tonal fill
+                                tonal_button(format!("link-income-{fid}"), "Link income", p, None)
+                                    .grow(1.0)
+                                    .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                                        tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                                        st.open_link_repayment_modal(fid, fname_for_link.clone());
+                                    }),
                             ),
                     );
                 }
 
-                for sp in &s.expanded_friend_splits {
+                for (s_idx, sp) in s.expanded_friend_splits.iter().enumerate() {
                     let sid = sp.split.id;
                     let is_unpaid = sp.split.status == SplitStatus::Unpaid;
                     let mut split_row = row()
                         .key(format!("friend-split-{sid}"))
                         .w_full()
-                        .py(6.0)
+                        .py(8.0)
                         .justify_between()
                         .center_y()
-                        .gap(8.0)
+                        .gap(10.0)
                         .child(
                             col()
                                 .grow(1.0)
@@ -389,7 +367,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                                             "Marked paid"
                                         }
                                     ))
-                                    .font(fonts::CAPTION)
+                                    .font(fonts::MICRO)
                                     .color(p.text_muted),
                                 ),
                         )
@@ -404,43 +382,47 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
 
                     if is_unpaid {
                         split_row = split_row.child(
-                            etched_chip(
-                                el()
-                                    .key(format!("mark-paid-{sid}"))
-                                    .px(9.0)
-                                    .h(26.0)
-                                    .center()
-                                    .fill(p.surface)
-                                    .press(p.surface_pressed)
-                                    .on_press(move |st: &mut AppState| {
-                                        st.mark_split_paid(sid, fid);
-                                    })
-                                    .child(
-                                        text("Paid")
-                                            .font(fonts::CAPTION)
-                                            .color(p.verdigris),
-                                    ),
+                            inline_pill(
+                                format!("mark-paid-{sid}"),
+                                "Paid",
                                 p,
-                                BezelAccent::Verdigris,
-                                999.0,
-                                1.1,
-                                light_angle,
-                            ),
+                                Some(BezelAccent::Verdigris),
+                            )
+                            .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                                tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
+                                st.mark_split_paid(sid, fid);
+                            }),
                         );
                     }
-                    detail = detail.child(split_row);
+                    if s_idx > 0 {
+                        split_row = split_row.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
+                    }
+                    detail_inner = detail_inner.child(split_row);
                 }
-
-                card = card.child(detail);
             }
 
-            content = content.child(etched_card(
-                card,
-                p,
-                accent,
-                &s.light_dir,
-                if pulsed { 0.85 } else { 0.0 },
-            ));
+            let animated_detail = el()
+                .key(format!("friend-detail-{fid}"))
+                .w_full()
+                .animated_height_auto(expanded, motion::UI)
+                .child(detail_inner);
+
+            let card_body = col()
+                .key(format!("friend-card-{fid}"))
+                .w_full()
+                .child(header_row)
+                .child(animated_detail);
+
+            let mut card = flat_card(card_body, p)
+                .transition(motion::card_enter())
+                .enter_delay(motion::card_stagger_delay(idx + 1));
+
+            if pulsed {
+                card = card
+                    .fill(p.verdigris_tint)
+                    .border(1.0, p.verdigris.alpha(0.38));
+            }
+            content = content.child(card);
         }
     }
 
@@ -457,58 +439,67 @@ pub fn link_repayment_overlay(
         return el();
     };
 
-    let mut splits_col = col().w_full().gap(6.0);
-    for sp in &modal.unpaid_splits {
+    let mut splits_col = col()
+        .w_full()
+        .radius(radii::INNER)
+        .fill(p.surface_1)
+        .border(1.0, p.border_subtle);
+    for (idx, sp) in modal.unpaid_splits.iter().enumerate() {
         let sid = sp.split.id;
         let checked = modal.selected_split_ids.contains(&sid);
-        let row_el = etched_chip(
-            row()
-                .key(format!("link-sp-{sid}"))
-                .w_full()
-                .padding(10.0)
-                .justify_between()
-                .center_y()
-                .fill(p.surface)
-                .on_press(move |st: &mut AppState| {
-                    if let Some(m) = st.link_repayment_modal.as_mut() {
-                        if !m.selected_split_ids.remove(&sid) {
-                            m.selected_split_ids.insert(sid);
-                        }
-                    }
-                })
-                .child(
-                    text(format!(
-                        "{} {}",
-                        if checked { "●" } else { "○" },
-                        sp.transaction_notes
-                    ))
-                    .font(fonts::BODY)
-                    .color(if checked { p.text_primary } else { p.text_secondary }),
-                )
-                .child(
-                    text(format_amount_minor(
-                        sp.split.amount_minor,
-                        &sp.transaction_currency,
-                    ))
-                    .font(fonts::AMOUNT_SM)
-                    .color(p.gold),
-                ),
-            p,
-            if checked {
-                BezelAccent::Gold
-            } else {
-                BezelAccent::Subtle
-            },
-            10.0,
-            1.1,
-            light_angle,
-        );
-        splits_col = splits_col.child(row_el);
+        let mut r = row()
+            .key(format!("link-sp-{sid}"))
+            .w_full()
+            .px(12.0)
+            .py(11.0)
+            .justify_between()
+            .center_y()
+            .gap(10.0)
+            .opacity(if checked { 1.0 } else { 0.58 })
+            .opacity_motion(motion::SNAP)
+            .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Selection);
+                if let Some(m) = st.link_repayment_modal.as_mut()
+                    && !m.selected_split_ids.remove(&sid)
+                {
+                    m.selected_split_ids.insert(sid);
+                }
+            })
+            .child(
+                row()
+                    .gap(10.0)
+                    .center_y()
+                    .grow(1.0)
+                    .shrink()
+                    .child(silver_checkbox(checked, BezelAccent::Gold, p))
+                    .child(
+                        text(sp.transaction_notes.clone())
+                            .font(fonts::BODY)
+                            .color(p.text_primary)
+                            .wrap(),
+                    ),
+            )
+            .child(
+                text(format_amount_minor(
+                    sp.split.amount_minor,
+                    &sp.transaction_currency,
+                ))
+                .font(fonts::AMOUNT_SM)
+                .color(p.gold),
+            );
+        if idx > 0 {
+            r = r.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
+        }
+        splits_col = splits_col.child(r);
     }
 
-    let mut income_col = col().w_full().gap(6.0);
+    let mut income_col = col()
+        .w_full()
+        .radius(radii::INNER)
+        .fill(p.surface_1)
+        .border(1.0, p.border_subtle);
     if modal.candidate_incomes.is_empty() {
-        income_col = income_col.child(
+        income_col = income_col.padding(14.0).child(
             text("No unlinked incoming transfers found. Log or parse an Income alert first, or use Mark paid.")
                 .w_full()
                 .wrap()
@@ -516,100 +507,83 @@ pub fn link_repayment_overlay(
                 .color(p.text_secondary),
         );
     } else {
-        for inc in &modal.candidate_incomes {
+        for (idx, inc) in modal.candidate_incomes.iter().enumerate() {
             let tid = inc.transaction.id;
             let selected = modal.selected_income_tx_id == Some(tid);
-            let row_el = etched_chip(
-                row()
-                    .key(format!("link-inc-{tid}"))
-                    .w_full()
-                    .padding(10.0)
-                    .justify_between()
-                    .center_y()
-                    .fill(p.surface)
-                    .on_press(move |st: &mut AppState| {
-                        if let Some(m) = st.link_repayment_modal.as_mut() {
-                            m.selected_income_tx_id = Some(tid);
-                        }
-                    })
-                    .child(
-                        text(format!(
-                            "{} {}",
-                            if selected { "●" } else { "○" },
-                            inc.transaction.notes
-                        ))
-                        .font(fonts::BODY)
-                        .color(if selected { p.text_primary } else { p.text_secondary })
+            let mut r = row()
+                .key(format!("link-inc-{tid}"))
+                .w_full()
+                .px(12.0)
+                .py(11.0)
+                .justify_between()
+                .center_y()
+                .gap(10.0)
+                .opacity(if selected { 1.0 } else { 0.58 })
+                .opacity_motion(motion::SNAP)
+                .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.haptic(Haptic::Selection);
+                    if let Some(m) = st.link_repayment_modal.as_mut() {
+                        m.selected_income_tx_id = Some(tid);
+                    }
+                })
+                .child(
+                    row()
+                        .gap(10.0)
+                        .center_y()
                         .grow(1.0)
                         .shrink()
-                        .wrap(),
-                    )
-                    .child(
-                        text(format_amount_minor(
-                            inc.transaction.total_amount_minor,
-                            &inc.transaction.currency,
-                        ))
-                        .font(fonts::AMOUNT_SM)
-                        .color(p.verdigris),
-                    ),
-                p,
-                if selected {
-                    BezelAccent::Verdigris
-                } else {
-                    BezelAccent::Subtle
-                },
-                10.0,
-                1.15,
-                light_angle,
-            );
-            income_col = income_col.child(row_el);
+                        .child(silver_checkbox(selected, BezelAccent::Verdigris, p))
+                        .child(
+                            text(inc.transaction.notes.clone())
+                                .font(fonts::BODY)
+                                .color(p.text_primary)
+                                .wrap(),
+                        ),
+                )
+                .child(
+                    text(format_amount_minor(
+                        inc.transaction.total_amount_minor,
+                        &inc.transaction.currency,
+                    ))
+                    .font(fonts::AMOUNT_SM)
+                    .color(p.verdigris),
+                );
+            if idx > 0 {
+                r = r.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
+            }
+            income_col = income_col.child(r);
         }
     }
 
-    let sheet = col()
+    let body = col()
         .w_full()
-        .padding(16.0)
         .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(
-                    text(format!("Link Repayment · {}", modal.friend_name))
-                        .font(fonts::CARD_TITLE)
-                        .color(p.text_primary),
-                )
-                .child(
-                    text("Close")
-                        .key("link-repay-close")
-                        .font(fonts::BUTTON)
-                        .color(p.text_secondary)
-                        .on_press(|st: &mut AppState| st.link_repayment_modal = None),
-                ),
-        )
         .child(section_label("1. SELECT UNPAID ITEMS", p))
         .child(splits_col)
         .child(section_label("2. PICK INCOMING TRANSFER", p))
         .child(income_col)
         .child(
-            etched_action_button(
+            primary_cta_button(
                 "link-repay-confirm",
-                "Link & Settle Without Inflating Income",
+                "Link & Settle",
                 p,
-                BezelAccent::Verdigris,
-                p.verdigris,
                 light_angle,
             )
-            .on_press(|st: &mut AppState| st.confirm_link_repayment()),
+            .on_press(|st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
+                st.confirm_link_repayment();
+            }),
         );
 
-    let card = etched_card(sheet, p, BezelAccent::Verdigris, &s.light_dir, 0.0);
-    modal_backdrop(
+    bottom_sheet(
         "link-repayment-modal",
+        format!("Link Repayment · {}", modal.friend_name),
+        Some("Repayments settle splits without inflating your personal income".into()),
+        "link-repay-close",
         p,
         bottom_inset,
+        s.sheet_drag_y,
         |st| st.link_repayment_modal = None,
-        card,
+        body,
     )
 }

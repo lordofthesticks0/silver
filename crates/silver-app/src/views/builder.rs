@@ -1,13 +1,18 @@
-use rune::{col, el, row, text, El, ScrollSpec, Spring};
+use std::f32::consts::PI;
+
+use rune::{col, el, icon, row, text, Color, El, Haptic, ScrollSpec, Tx};
 use silver_core::model::{NumberFormat, RuleType, TokenRole};
 use silver_core::number::format_amount_minor;
 use silver_core::tutorial::TutorialStep;
 
-use crate::shader::etched_chip;
+use crate::icons;
+use crate::motion;
+use crate::shader::edge_bezel;
 use crate::state::AppState;
-use crate::theme::{fonts, BezelAccent, SilverPalette};
+use crate::theme::{fonts, radii, space, BezelAccent, SilverPalette};
 use crate::views::{
-    etched_action_button, etched_card, etched_pill_button, etched_text_field, section_label,
+    flat_card, flat_text_field, hero_card, icon_button, primary_cta_button, section_label,
+    segmented_control, tonal_button,
 };
 
 pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
@@ -16,28 +21,28 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     };
 
     let header_title = if b.tutorial_mode {
-        "INTERACTIVE TUTORIAL"
+        "Interactive Tutorial"
     } else if b.editing_rule_id.is_some() {
-        "EDIT RULE"
+        "Edit Rule"
     } else {
-        "VISUAL RULE BUILDER"
+        "Rule Builder"
     };
 
     let top_bar = row()
         .w_full()
-        .pb(10.0)
+        .pb(8.0)
         .justify_between()
         .center_y()
+        .gap(10.0)
         .child(
-            etched_pill_button(
+            icon_button(
                 "builder-back",
-                if b.tutorial_mode { "Skip" } else { "‹ Back" },
+                &icons::BACK,
+                if b.tutorial_mode { "Skip tutorial" } else { "Back" },
                 p,
-                BezelAccent::Silver,
-                p.text_secondary,
-                light_angle,
             )
-            .on_press(|st: &mut AppState| {
+            .on_press(|st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
                 if st.builder.as_ref().is_some_and(|x| x.tutorial_mode) {
                     st.finish_tutorial();
                 } else {
@@ -45,223 +50,168 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 }
             }),
         )
-        .child(text(header_title).font(fonts::BRAND).color(p.text_primary))
+        .child(
+            text(header_title)
+                .font(fonts::COMPACT_TITLE)
+                .color(p.text_primary),
+        )
         .child(if b.tutorial_mode {
-            etched_pill_button(
-                "tutorial-finish-top",
-                "Done",
-                p,
-                BezelAccent::Verdigris,
-                p.verdigris,
-                light_angle,
-            )
-            .on_press(|st: &mut AppState| st.finish_tutorial())
+            tonal_button("tutorial-finish-top", "Done", p, None)
+                .h(34.0)
+                .px(14.0)
+                .on_press(|st: &mut AppState| st.finish_tutorial())
         } else {
-            etched_pill_button(
+            tonal_button(
                 "builder-adv-toggle",
                 if b.advanced_mode { "Visual" } else { "Regex" },
                 p,
                 if b.advanced_mode {
-                    BezelAccent::Gold
+                    Some(BezelAccent::SilverBright)
                 } else {
-                    BezelAccent::Silver
+                    None
                 },
-                if b.advanced_mode { p.gold } else { p.text_secondary },
-                light_angle,
             )
-            .on_press(|st: &mut AppState| st.builder_toggle_advanced_mode())
+            .h(34.0)
+            .px(13.0)
+            .on_press(|st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Selection);
+                st.builder_toggle_advanced_mode();
+            })
         });
 
-    let mut body = col().w_full().gap(12.0);
+    let mut body = col().w_full().gap(14.0);
 
-    // Phase 2: 20-second Interactive Tutorial Guide Banner
+    // 1. Tutorial Step Card (Silver theme + 3-segment progress bar — zero gold/verdigris misuse)
     if b.tutorial_mode {
-        body = body.child(tutorial_banner(s, b.tutorial_step, p, light_angle));
+        body = body.child(tutorial_banner(s, b.tutorial_step, p));
     }
 
-    // Rule Name & Rule Type (hidden during tutorial to keep onboarding ultra-focused)
+    // 2. Collapsible Rule Config Header (hidden in tutorial mode)
     if !b.tutorial_mode {
-        let name_field = etched_text_field(
+        let summary_text = format!(
+            "{} · {} · {}",
+            b.app_name,
+            b.rule_type.label(),
+            b.number_format.label()
+        );
+        let config_header = row()
+            .key("builder-config-toggle")
+            .w_full()
+            .px(14.0)
+            .py(12.0)
+            .justify_between()
+            .center_y()
+            .gap(10.0)
+            .press(p.surface_pressed)
+            .on_press(|st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Selection);
+                if let Some(builder) = st.builder.as_mut() {
+                    builder.config_expanded = !builder.config_expanded;
+                }
+            })
+            .child(
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .grow(1.0)
+                    .shrink()
+                    .child(icon(&icons::EDIT, 14.0).color(p.text_muted))
+                    .child(
+                        text(summary_text)
+                            .font(fonts::BODY)
+                            .color(p.text_primary)
+                            .wrap(),
+                    ),
+            )
+            .child(
+                icon(&icons::CHEVRON_DOWN, 16.0)
+                    .color(p.text_muted)
+                    .rotate(if b.config_expanded { PI } else { 0.0 })
+                    .rotate_motion(motion::UI),
+            );
+
+        let name_field = flat_text_field(
             "builder-rule-name",
             &b.rule_name,
             "Rule name (e.g. BCA QRIS Payment)",
             fonts::BODY,
             p,
-            light_angle,
             40.0,
         )
         .on_edit_opt(|st: &mut AppState| st.builder.as_mut().map(|x| &mut x.rule_name));
 
-        let mut type_row = row().w_full().gap(6.0);
-        for rt in [
-            RuleType::Expense,
-            RuleType::Income,
-            RuleType::Transfer,
-            RuleType::Ignore,
-        ] {
-            let active = b.rule_type == rt;
-            let accent = if active {
-                match rt {
-                    RuleType::Income => BezelAccent::Verdigris,
-                    RuleType::Ignore => BezelAccent::Danger,
-                    _ => BezelAccent::SilverBright,
-                }
-            } else {
-                BezelAccent::Subtle
-            };
-            type_row = type_row.child(
-                etched_pill_button(
-                    format!("rule-type-{}", rt.as_str()),
-                    rt.label(),
-                    p,
-                    accent,
-                    if active { p.text_primary } else { p.text_secondary },
-                    light_angle,
-                )
-                .grow(1.0)
-                .on_press(move |st: &mut AppState| st.builder_set_rule_type(rt)),
-            );
-        }
+        let type_opts = [
+            (RuleType::Expense, "rule-type-expense", "Expense".to_string()),
+            (RuleType::Income, "rule-type-income", "Income".to_string()),
+            (RuleType::Transfer, "rule-type-transfer", "Transfer".to_string()),
+            (RuleType::Ignore, "rule-type-ignore", "Ignore".to_string()),
+        ];
+        let type_seg = segmented_control("rule-type", &type_opts, b.rule_type, p, |st, rt, tx| {
+            tx.haptic(Haptic::Selection);
+            st.builder_set_rule_type(rt);
+        });
 
-        let mut fmt_row = row().w_full().gap(6.0);
-        for fmt in [
-            NumberFormat::Auto,
-            NumberFormat::DotThousandsCommaDecimal,
-            NumberFormat::CommaThousandsDotDecimal,
-        ] {
-            let active = b.number_format == fmt;
-            fmt_row = fmt_row.child(
-                etched_pill_button(
-                    format!("num-fmt-{}", fmt.as_str()),
-                    fmt.label(),
-                    p,
-                    if active {
-                        BezelAccent::SilverBright
-                    } else {
-                        BezelAccent::Subtle
-                    },
-                    if active { p.text_primary } else { p.text_secondary },
-                    light_angle,
-                )
-                .grow(1.0)
-                .on_press(move |st: &mut AppState| st.builder_set_number_format(fmt)),
-            );
-        }
+        let fmt_opts = [
+            (NumberFormat::Auto, "num-fmt-auto", "Auto".to_string()),
+            (
+                NumberFormat::DotThousandsCommaDecimal,
+                "num-fmt-dot_thousands_comma_decimal",
+                "1.234,56".to_string(),
+            ),
+            (
+                NumberFormat::CommaThousandsDotDecimal,
+                "num-fmt-comma_thousands_dot_decimal",
+                "1,234.56".to_string(),
+            ),
+        ];
+        let fmt_seg = segmented_control(
+            "num-fmt",
+            &fmt_opts,
+            b.number_format,
+            p,
+            |st, fmt, tx| {
+                tx.haptic(Haptic::Selection);
+                st.builder_set_number_format(fmt);
+            },
+        );
 
-        let mut meta_card = col()
+        let mut config_body = col()
             .w_full()
-            .padding(14.0)
+            .px(14.0)
+            .pt(10.0)
+            .pb(14.0)
             .gap(10.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .child(section_label("RULE CONFIG", p))
-                    .child(
-                        text(b.app_name.clone())
-                            .font(fonts::CAPTION)
-                            .color(p.text_secondary),
-                    ),
-            )
+            .border_sides([1.0, 0.0, 0.0, 0.0], p.divider)
             .child(name_field)
-            .child(type_row);
+            .child(type_seg);
 
         if b.rule_type != RuleType::Ignore {
-            meta_card = meta_card
+            config_body = config_body
                 .child(section_label("NUMBER FORMAT", p))
-                .child(fmt_row);
+                .child(fmt_seg);
         }
 
-        body = body.child(etched_card(
-            meta_card,
-            p,
-            BezelAccent::Silver,
-            &s.light_dir,
-            0.0,
-        ));
+        let config_card = col()
+            .w_full()
+            .child(config_header)
+            .child(
+                el().key("builder-config-body")
+                    .w_full()
+                    .animated_height_auto(b.config_expanded, motion::UI)
+                    .child(config_body),
+            );
+
+        body = body.child(flat_card(config_card, p));
     }
 
-    // Visual Token Editor Canvas (tappable + mergeable tabular monospace chips)
+    // 3. Visual Token Editor Canvas — filled, stroke-free role chips + contextual inspector bar
     let visual_tokens = b.visual_spec.visual_tokens();
-    let mut chip_wrap = row().w_full().gap(7.0).flex_wrap();
-    for tok in &visual_tokens {
-        let idx = tok.visual_index;
-        let selected = b.selected_token == Some(idx);
-        let merge_start = b.merge_range_start == Some(idx);
-        let (chip_bg, chip_fg, bezel, tag) = match tok.role {
-            TokenRole::Ignore => (p.chip_ignore_bg, p.text_secondary, BezelAccent::Subtle, None),
-            TokenRole::Anchor => (
-                p.chip_anchor_bg,
-                p.text_primary,
-                BezelAccent::SilverBright,
-                Some("ANC"),
-            ),
-            TokenRole::Amount => (p.chip_amount_bg, p.gold, BezelAccent::Gold, Some("AMT")),
-            TokenRole::Currency => (
-                p.chip_currency_bg,
-                p.verdigris,
-                BezelAccent::Verdigris,
-                Some("CUR"),
-            ),
-        };
 
-        let effective_bezel = if merge_start {
-            BezelAccent::Gold
-        } else if selected && tok.role == TokenRole::Ignore {
-            BezelAccent::Silver
-        } else {
-            bezel
-        };
-
-        let mut chip_content = row().center_y().gap(5.0).child(
-            text(tok.text.clone())
-                .font(fonts::TOKEN_CHIP)
-                .color(chip_fg),
-        );
-        if let Some(tag_text) = tag {
-            chip_content = chip_content.child(
-                text(tag_text)
-                    .font(fonts::SECTION_LABEL)
-                    .color(chip_fg),
-            );
-        }
-        if tok.is_merged {
-            chip_content = chip_content.child(
-                text("⊕")
-                    .font(fonts::CAPTION)
-                    .color(p.text_muted),
-            );
-        }
-
-        let chip_el = el()
-            .key(format!("token-chip-{idx}"))
-            .px(10.0)
-            .h(34.0)
-            .center()
-            .fill(chip_bg)
-            .press(p.surface_pressed)
-            .press_scale(0.95)
-            .motion(Spring::new(0.20, 0.82))
-            .on_press(move |st: &mut AppState| st.builder_tap_token(idx))
-            .child(chip_content);
-
-        let thickness = if selected || merge_start { 1.65 } else { 1.15 };
-        chip_wrap = chip_wrap.child(etched_chip(
-            chip_el,
-            p,
-            effective_bezel,
-            9.0,
-            thickness,
-            light_angle,
-        ));
-    }
-
-    // Selected Token Inspector (explicit role pills + Merge Prev / Merge Next / Range / Unmerge)
-    let inspector = if let Some(sel_idx) = b.selected_token
+    // Compact contextual bar directly above the tokens when a token is selected
+    let contextual_bar = if let Some(sel_idx) = b.selected_token
         && let Some(sel_tok) = visual_tokens.get(sel_idx)
     {
-        let mut role_row = row().w_full().gap(6.0);
+        let mut role_row = row().w_full().gap(5.0);
         for role in [
             TokenRole::Amount,
             TokenRole::Anchor,
@@ -269,100 +219,111 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             TokenRole::Ignore,
         ] {
             let active = sel_tok.role == role;
-            let (accent, fg) = match role {
-                TokenRole::Amount => (BezelAccent::Gold, p.gold),
-                TokenRole::Anchor => (BezelAccent::SilverBright, p.text_primary),
-                TokenRole::Currency => (BezelAccent::Verdigris, p.verdigris),
-                TokenRole::Ignore => (BezelAccent::Subtle, p.text_secondary),
+            let (bg, fg) = if active {
+                match role {
+                    TokenRole::Amount => (p.gold_tint, p.gold),
+                    TokenRole::Anchor => (p.cta_bg, p.cta_fg),
+                    TokenRole::Currency => (p.verdigris_tint, p.verdigris),
+                    TokenRole::Ignore => (p.surface_3, p.text_primary),
+                }
+            } else {
+                (p.surface_1, p.text_secondary)
             };
+
             role_row = role_row.child(
-                etched_pill_button(
-                    format!("role-set-{role:?}"),
-                    role.label(),
-                    p,
-                    if active { accent } else { BezelAccent::Subtle },
-                    if active { fg } else { p.text_muted },
-                    light_angle,
-                )
-                .grow(1.0)
-                .on_press(move |st: &mut AppState| st.builder_set_selected_role(role)),
+                el().key(format!("role-set-{role:?}"))
+                    .grow(1.0)
+                    .h(30.0)
+                    .center()
+                    .radius(radii::CONTROL - 2.0)
+                    .fill(bg)
+                    .press(p.surface_pressed)
+                    .press_scale(0.96)
+                    .press_motion(motion::SNAP, motion::SNAP)
+                    .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                        tx.haptic(Haptic::Selection);
+                        st.builder_set_selected_role(role);
+                    })
+                    .child(text(role.label()).font(fonts::MICRO).color(fg)),
             );
         }
 
-        let mut merge_row = row().w_full().gap(6.0);
+        let mut merge_row = row().w_full().gap(6.0).flex_wrap();
         if sel_idx > 0 {
             merge_row = merge_row.child(
-                etched_pill_button(
-                    "token-merge-prev",
-                    "← Merge Prev",
-                    p,
-                    BezelAccent::Silver,
-                    p.text_primary,
-                    light_angle,
-                )
-                .on_press(|st: &mut AppState| st.builder_merge_selected_with_delta(-1)),
+                tonal_button("token-merge-prev", "← Merge Prev", p, None)
+                    .h(28.0)
+                    .px(10.0)
+                    .on_press(|st: &mut AppState, tx: &mut Tx| {
+                        tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                        st.builder_merge_selected_with_delta(-1);
+                    }),
             );
         }
         if sel_idx + 1 < visual_tokens.len() {
             merge_row = merge_row.child(
-                etched_pill_button(
-                    "token-merge-next",
-                    "Merge Next →",
-                    p,
-                    BezelAccent::Silver,
-                    p.text_primary,
-                    light_angle,
-                )
-                .on_press(|st: &mut AppState| st.builder_merge_selected_with_delta(1)),
+                tonal_button("token-merge-next", "Merge Next →", p, None)
+                    .h(28.0)
+                    .px(10.0)
+                    .on_press(|st: &mut AppState, tx: &mut Tx| {
+                        tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+                        st.builder_merge_selected_with_delta(1);
+                    }),
             );
         }
         merge_row = merge_row.child(
-            etched_pill_button(
+            tonal_button(
                 "token-merge-range",
                 if b.merge_range_start.is_some() {
                     "Tap end chip…"
                 } else {
-                    "Merge Range"
+                    "Range"
                 },
                 p,
                 if b.merge_range_start.is_some() {
-                    BezelAccent::Gold
+                    Some(BezelAccent::SilverBright)
                 } else {
-                    BezelAccent::Subtle
+                    None
                 },
-                if b.merge_range_start.is_some() {
-                    p.gold
-                } else {
-                    p.text_secondary
-                },
-                light_angle,
             )
+            .h(28.0)
+            .px(10.0)
             .on_press(|st: &mut AppState| st.builder_toggle_merge_range()),
         );
         if sel_tok.is_merged {
             merge_row = merge_row.child(
-                etched_pill_button(
-                    "token-unmerge",
-                    "Unmerge",
-                    p,
-                    BezelAccent::Danger,
-                    p.danger,
-                    light_angle,
-                )
-                .on_press(|st: &mut AppState| st.builder_unmerge_selected()),
+                tonal_button("token-unmerge", "Unmerge", p, Some(BezelAccent::Danger))
+                    .h(28.0)
+                    .px(10.0)
+                    .on_press(|st: &mut AppState| st.builder_unmerge_selected()),
             );
         }
 
         Some(
             col()
+                .key("token-context-bar")
                 .w_full()
-                .pt(10.0)
+                .padding(10.0)
                 .gap(8.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], p.subtle_rim)
+                .radius(radii::INNER)
+                .fill(p.surface_2)
+                .border(1.0, p.border_subtle)
+                .transition(motion::popover_transition())
                 .child(
-                    text(format!("Selected: {}", sel_tok.text))
-                        .font(fonts::CAPTION)
-                        .color(p.text_secondary),
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .child(
+                            text(format!("Token “{}”", sel_tok.text))
+                                .font(fonts::CAPTION)
+                                .color(p.text_primary),
+                        )
+                        .child(
+                            text("Role & merge")
+                                .font(fonts::MICRO)
+                                .color(p.text_muted),
+                        ),
                 )
                 .child(role_row)
                 .child(merge_row),
@@ -371,71 +332,157 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         None
     };
 
+    // Role color legend (replaces cryptic ANC/AMT abbreviations)
+    let legend = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(legend_dot("Amount", p.gold, p))
+        .child(legend_dot("Anchor", p.text_primary, p))
+        .child(legend_dot("Currency", p.verdigris, p));
+
+    // Filled, stroke-free token chips
+    let mut chip_wrap = row().w_full().gap(7.0).flex_wrap();
+    for tok in &visual_tokens {
+        let idx = tok.visual_index;
+        let selected = b.selected_token == Some(idx);
+        let merge_start = b.merge_range_start == Some(idx);
+        let is_tutorial_target = b.tutorial_mode && is_tutorial_hint_token(b.tutorial_step, &tok.text, tok.role);
+
+        let (chip_bg, chip_fg, role_caption) = match tok.role {
+            TokenRole::Amount => (p.gold_tint, p.gold, Some("Amount")),
+            TokenRole::Anchor => (p.silver_tint, p.text_primary, Some("Anchor")),
+            TokenRole::Currency => (p.verdigris_tint, p.verdigris, Some("Currency")),
+            TokenRole::Ignore => (Color::TRANSPARENT, p.text_muted, None),
+        };
+
+        let mut chip_inner = col()
+            .center()
+            .gap(1.0)
+            .child(
+                row()
+                    .center_y()
+                    .gap(4.0)
+                    .child(text(tok.text.clone()).font(fonts::TOKEN_CHIP).color(chip_fg))
+                    .child(if tok.is_merged {
+                        icon(&icons::MERGE, 11.0).color(p.text_muted)
+                    } else {
+                        el()
+                    }),
+            );
+
+        if let Some(cap) = role_caption {
+            chip_inner = chip_inner.child(
+                text(cap)
+                    .font(fonts::MICRO)
+                    .color(chip_fg.alpha(0.78)),
+            );
+        }
+
+        let mut chip_el = el()
+            .key(format!("token-chip-{idx}"))
+            .px(10.0)
+            .py(if role_caption.is_some() { 5.0 } else { 7.0 })
+            .min_h(34.0)
+            .center()
+            .radius(radii::CONTROL)
+            .fill(if tok.role == TokenRole::Ignore && (selected || is_tutorial_target) {
+                p.surface_2
+            } else {
+                chip_bg
+            })
+            .press(p.surface_pressed)
+            .press_scale(0.95)
+            .press_motion(motion::SNAP, motion::SNAP)
+            .motion(motion::SNAP)
+            .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Selection);
+                st.builder_tap_token(idx);
+            })
+            .child(chip_inner);
+
+        if is_tutorial_target {
+            chip_el = edge_bezel(chip_el, p, BezelAccent::SilverBright, radii::CONTROL, 1.35, light_angle)
+                .cycle(motion::TUTORIAL_PULSE_CYCLE);
+        } else if selected || merge_start {
+            let ring_accent = if merge_start {
+                BezelAccent::SilverBright
+            } else {
+                match tok.role {
+                    TokenRole::Amount => BezelAccent::Gold,
+                    TokenRole::Currency => BezelAccent::Verdigris,
+                    _ => BezelAccent::SilverBright,
+                }
+            };
+            chip_el = edge_bezel(chip_el, p, ring_accent, radii::CONTROL, 1.3, light_angle);
+        } else if tok.role == TokenRole::Ignore {
+            // Very soft structural hint so tappable ignore chips remain discoverable without outline noise
+            chip_el = chip_el.border(1.0, p.divider);
+        }
+
+        chip_wrap = chip_wrap.child(chip_el);
+    }
+
     let mut token_card = col()
         .key("token-canvas-card")
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(space::CARD_PAD)
+        .gap(12.0)
         .child(
-            col()
+            row()
                 .w_full()
-                .gap(2.0)
-                .child(section_label("TAP TOKENS TO MARK ROLES", p))
-                .child(
-                    text("Tap chips to assign roles · select to merge adjacent tokens")
-                        .w_full()
-                        .wrap()
-                        .font(fonts::CAPTION)
-                        .color(p.text_muted),
-                ),
+                .justify_between()
+                .center_y()
+                .child(section_label("TAP TOKENS TO MARK ROLES", p)),
         )
-        .child(chip_wrap);
+        .child(legend);
 
-    if let Some(insp) = inspector {
-        token_card = token_card.child(insp);
+    if let Some(bar) = contextual_bar {
+        token_card = token_card.child(bar);
     }
+    token_card = token_card.child(chip_wrap);
 
-    body = body.child(etched_card(
-        token_card,
-        p,
-        BezelAccent::SilverBright,
-        &s.light_dir,
-        0.0,
-    ));
+    // Use Hero tier only in real Builder (in Tutorial, the Step banner is the sole Hero card)
+    let token_section = if b.tutorial_mode {
+        flat_card(token_card, p)
+    } else {
+        hero_card(
+            token_card,
+            p,
+            BezelAccent::SilverBright,
+            &s.light_dir,
+            &s.hero_pulse,
+        )
+    };
+    body = body.child(token_section);
 
-    // Advanced Mode: editable compiled Rust regex
+    // 4. Advanced Regex Editor (only in Regex mode) OR collapsed "Advanced" disclosure for compiled pattern
     if b.advanced_mode && !b.tutorial_mode {
-        let regex_field = etched_text_field(
+        let regex_field = flat_text_field(
             "advanced-regex-input",
             &b.advanced_regex,
             "(?is)...(?P<amount>\\d+(?:[.,]\\d+)*)...",
             fonts::CODE,
             p,
-            light_angle,
-            64.0,
+            68.0,
         )
         .on_edit_opt(|st: &mut AppState| st.builder.as_mut().map(|x| &mut x.advanced_regex));
 
         let adv_card = col()
             .w_full()
-            .padding(14.0)
-            .gap(8.0)
+            .padding(space::CARD_PAD)
+            .gap(10.0)
             .child(
                 row()
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .child(section_label("ADVANCED RUST REGEX", p))
+                    .child(section_label("RUST REGEX", p))
                     .child(
-                        etched_pill_button(
-                            "apply-advanced-regex",
-                            "Test Regex",
-                            p,
-                            BezelAccent::Gold,
-                            p.gold,
-                            light_angle,
-                        )
-                        .on_press(|st: &mut AppState| st.recompute_builder_preview()),
+                        tonal_button("apply-advanced-regex", "Test Regex", p, None)
+                            .h(30.0)
+                            .px(12.0)
+                            .on_press(|st: &mut AppState| st.recompute_builder_preview()),
                     ),
             )
             .child(regex_field)
@@ -446,49 +493,96 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                     .font(fonts::CAPTION)
                     .color(p.text_muted),
             );
-        body = body.child(etched_card(adv_card, p, BezelAccent::Gold, &s.light_dir, 0.0));
-    } else if !b.compiled_regex.is_empty() {
-        let compiled_pill = col()
+        body = body.child(flat_card(adv_card, p));
+    } else if !b.tutorial_mode && !b.compiled_regex.is_empty() {
+        let disclosure = col()
             .w_full()
-            .padding(12.0)
-            .gap(4.0)
-            .child(section_label("COMPILED PATTERN", p))
             .child(
-                text(b.compiled_regex.clone())
+                row()
+                    .key("builder-regex-disclosure")
                     .w_full()
-                    .wrap_anywhere()
-                    .font(fonts::CODE)
-                    .color(p.text_secondary),
+                    .px(14.0)
+                    .py(11.0)
+                    .justify_between()
+                    .center_y()
+                    .press(p.surface_pressed)
+                    .on_press(|st: &mut AppState| {
+                        if let Some(builder) = st.builder.as_mut() {
+                            builder.show_compiled_regex = !builder.show_compiled_regex;
+                        }
+                    })
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .center_y()
+                            .child(icon(&icons::CODE, 14.0).color(p.text_muted))
+                            .child(
+                                text("Advanced · Compiled regex")
+                                    .font(fonts::CAPTION)
+                                    .color(p.text_secondary),
+                            ),
+                    )
+                    .child(
+                        icon(&icons::CHEVRON_DOWN, 15.0)
+                            .color(p.text_muted)
+                            .rotate(if b.show_compiled_regex { PI } else { 0.0 })
+                            .rotate_motion(motion::UI),
+                    ),
+            )
+            .child(
+                el().key("builder-regex-body")
+                    .w_full()
+                    .animated_height_auto(b.show_compiled_regex, motion::UI)
+                    .child(
+                        el().w_full()
+                            .px(14.0)
+                            .pt(8.0)
+                            .pb(12.0)
+                            .border_sides([1.0, 0.0, 0.0, 0.0], p.divider)
+                            .child(
+                                text(b.compiled_regex.clone())
+                                    .w_full()
+                                    .wrap_anywhere()
+                                    .font(fonts::CODE)
+                                    .color(p.text_secondary),
+                            ),
+                    ),
             );
-        body = body.child(etched_card(
-            compiled_pill,
-            p,
-            BezelAccent::Subtle,
-            &s.light_dir,
-            0.0,
-        ));
+        body = body.child(flat_card(disclosure, p));
     }
 
     if let Some(ref err) = b.compile_error {
         body = body.child(
-            text(err.clone())
+            row()
                 .w_full()
-                .wrap()
-                .font(fonts::CAPTION)
-                .color(p.gold),
+                .px(12.0)
+                .py(9.0)
+                .gap(8.0)
+                .center_y()
+                .radius(radii::CONTROL)
+                .fill(p.amber_tint)
+                .child(icon(&icons::ALERT, 15.0).color(p.amber))
+                .child(
+                    text(err.clone())
+                        .grow(1.0)
+                        .shrink()
+                        .wrap()
+                        .font(fonts::CAPTION)
+                        .color(p.amber),
+                ),
         );
     }
 
-    // Live Preview Section (3 mock notifications in Tutorial Mode, OR all historical app alerts in Real Mode!)
+    // 5. Live Preview Section
     if b.tutorial_mode {
-        body = body.child(tutorial_live_preview(s, p, light_angle));
+        body = body.child(tutorial_live_preview(s, p));
     } else {
-        body = body.child(historical_live_preview(s, p, light_angle));
+        body = body.child(historical_live_preview(s, p));
     }
 
-    // Footer primary CTA
+    // 6. Sticky Solid Primary CTA over smooth gradient fade (`mask_fade_y`)
     let footer_cta = if b.tutorial_mode {
-        etched_action_button(
+        primary_cta_button(
             "tutorial-finish-cta",
             if b.tutorial_step == TutorialStep::Complete {
                 "Start Using Silver →"
@@ -496,21 +590,23 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 "Finish Tutorial"
             },
             p,
-            BezelAccent::Verdigris,
-            p.verdigris,
             light_angle,
         )
-        .on_press(|st: &mut AppState| st.finish_tutorial())
+        .on_press(|st: &mut AppState, tx: &mut Tx| {
+            tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
+            st.finish_tutorial();
+        })
     } else {
-        etched_action_button(
+        primary_cta_button(
             "builder-save-rule",
             "Save Rule & Re-parse App",
             p,
-            BezelAccent::SilverBright,
-            p.text_primary,
             light_angle,
         )
-        .on_press(|st: &mut AppState| st.save_builder_rule())
+        .on_press(|st: &mut AppState, tx: &mut Tx| {
+            tx.haptic(Haptic::Notify(rune::HapticOutcome::Success));
+            st.save_builder_rule();
+        })
     };
 
     col()
@@ -522,62 +618,78 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             body.grow(1.0)
                 .shrink()
                 .min_h(0.0)
+                .pb(20.0)
                 .scroll(ScrollSpec::default())
-                .scroll_edge_fade(12.0),
+                .scroll_edge_fade(14.0)
+                .mask_fade_y(0.0, 22.0),
         )
-        .child(el().pt(6.0).child(footer_cta))
+        .child(el().w_full().pt(4.0).child(footer_cta))
 }
 
-fn tutorial_banner(
-    s: &AppState,
-    step: TutorialStep,
-    p: SilverPalette,
-    light_angle: f32,
-) -> El {
-    let steps = [
-        (1, "1. Amount"),
-        (2, "2. Anchors"),
-        (3, "3. Merge"),
-    ];
-    let mut step_pills = row().w_full().gap(6.0);
-    for (num, label) in steps {
-        let done = step == TutorialStep::Complete || step.number() > num;
-        let current = step != TutorialStep::Complete && step.number() == num;
-        let (accent, fg) = if done {
-            (BezelAccent::Verdigris, p.verdigris)
-        } else if current {
-            (BezelAccent::Gold, p.gold)
-        } else {
-            (BezelAccent::Subtle, p.text_muted)
-        };
-        step_pills = step_pills.child(
-            etched_chip(
-                el().grow(1.0).h(26.0).center().fill(p.surface).child(
-                    text(label).font(fonts::CAPTION).color(fg),
-                ),
-                p,
-                accent,
-                999.0,
-                1.1,
-                light_angle,
-            ),
+fn legend_dot(label: &str, col: Color, p: SilverPalette) -> El {
+    row()
+        .gap(5.0)
+        .center_y()
+        .child(el().size(6.0, 6.0).radius(radii::PILL).fill(col))
+        .child(text(label).font(fonts::MICRO).color(p.text_muted))
+}
+
+fn is_tutorial_hint_token(step: TutorialStep, text: &str, role: TokenRole) -> bool {
+    match step {
+        TutorialStep::MarkAmount => text == "35.000" && role != TokenRole::Amount,
+        TutorialStep::AddAnchors => {
+            (text == "Pembayaran" || text == "berhasil") && role != TokenRole::Anchor
+        }
+        TutorialStep::MergeTokens => text == "Rp" || text == ".",
+        TutorialStep::Complete => false,
+    }
+}
+
+fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
+    // Clean 3-segment silver progress bar (no gold/verdigris misuse)
+    let mut progress_bar = row().w_full().gap(6.0);
+    for num in 1..=3 {
+        let filled = step == TutorialStep::Complete || step.number() >= num;
+        progress_bar = progress_bar.child(
+            el().grow(1.0)
+                .h(3.5)
+                .radius(2.0)
+                .fill(if filled { p.text_primary } else { p.divider })
+                .motion(motion::UI),
         );
     }
+
+    let step_badge = if step == TutorialStep::Complete {
+        row()
+            .gap(5.0)
+            .center_y()
+            .transition(motion::check_burst_transition())
+            .child(icon(&icons::CHECK, 14.0).color(p.verdigris))
+            .child(text("READY").font(fonts::MICRO).color(p.verdigris))
+    } else {
+        text(format!("STEP {} OF 3", step.number()))
+            .font(fonts::SECTION_LABEL)
+            .color(p.text_muted)
+    };
 
     let card = col()
         .key("tutorial-banner")
         .w_full()
-        .padding(14.0)
-        .gap(8.0)
-        .child(step_pills)
+        .padding(space::CARD_PAD)
+        .gap(10.0)
+        .child(progress_bar)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(step_badge)
+                .child(icon(&icons::SPARKLES, 15.0).color(p.text_secondary)),
+        )
         .child(
             text(step.title())
                 .font(fonts::CARD_TITLE)
-                .color(if step == TutorialStep::Complete {
-                    p.verdigris
-                } else {
-                    p.gold
-                }),
+                .color(p.text_primary),
         )
         .child(
             text(step.instruction())
@@ -587,62 +699,63 @@ fn tutorial_banner(
                 .color(p.text_secondary),
         );
 
-    etched_card(
+    hero_card(
         card,
         p,
         if step == TutorialStep::Complete {
             BezelAccent::Verdigris
         } else {
-            BezelAccent::Gold
+            BezelAccent::SilverBright
         },
         &s.light_dir,
-        0.0,
+        &s.hero_pulse,
     )
 }
 
-fn tutorial_live_preview(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
+fn tutorial_live_preview(s: &AppState, p: SilverPalette) -> El {
     let Some(b) = s.builder.as_ref() else {
         return el();
     };
-    let mut list = col()
-        .w_full()
-        .gap(8.0)
-        .child(section_label("LIVE PREVIEW (3 BUILT-IN MOCKS)", p));
 
-    for (mock, preview) in &b.tutorial_preview {
+    let mut group = col().w_full().py(4.0);
+    for (idx, (mock, preview)) in b.tutorial_preview.iter().enumerate() {
         let false_positive = preview.matched && !mock.is_real_payment;
         let good_match = preview.matched && mock.is_real_payment;
-        let (status, status_col, accent) = if good_match {
+
+        let (ic, status, status_col) = if good_match {
             let amt = preview
                 .amount_minor
-                .map(|m| format!("MATCHED · {}", format_amount_minor(m, "IDR")))
-                .unwrap_or_else(|| "MATCHED".into());
-            (amt, p.verdigris, BezelAccent::Verdigris)
+                .map(|m| format!("Matched · {}", format_amount_minor(m, "IDR")))
+                .unwrap_or_else(|| "Matched".into());
+            (&icons::CHECK, amt, p.verdigris)
         } else if false_positive {
-            (
-                "FALSE POSITIVE — ADD ANCHORS".into(),
-                p.danger,
-                BezelAccent::Danger,
-            )
+            (&icons::ALERT, "False positive — add anchors".into(), p.danger)
         } else if !mock.is_real_payment {
-            ("REJECTED (GOOD)".into(), p.text_muted, BezelAccent::Subtle)
+            (&icons::CHECK, "Ignored ✓".into(), p.text_muted)
         } else {
-            ("NOT MATCHED YET".into(), p.gold, BezelAccent::Subtle)
+            (&icons::INFO, "Waiting".into(), p.text_secondary)
         };
 
-        let row_card = col()
+        let mut item = col()
             .key(format!("tut-mock-{}", mock.id))
             .w_full()
-            .padding(12.0)
-            .gap(5.0)
-            .fill(p.surface)
+            .px(14.0)
+            .py(12.0)
+            .gap(6.0)
             .child(
                 row()
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .child(text(mock.label).font(fonts::BUTTON).color(p.text_primary))
-                    .child(text(status).font(fonts::AMOUNT_SM).color(status_col)),
+                    .gap(8.0)
+                    .child(text(mock.label).font(fonts::CARD_TITLE).color(p.text_primary))
+                    .child(
+                        row()
+                            .gap(5.0)
+                            .center_y()
+                            .child(icon(ic, 13.0).color(status_col))
+                            .child(text(status).font(fonts::MICRO).color(status_col)),
+                    ),
             )
             .child(
                 text(mock.body)
@@ -655,13 +768,21 @@ fn tutorial_live_preview(s: &AppState, p: SilverPalette, light_angle: f32) -> El
                         p.text_muted
                     }),
             );
-        list = list.child(etched_chip(row_card, p, accent, 12.0, 1.15, light_angle));
+
+        if idx > 0 {
+            item = item.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
+        }
+        group = group.child(item);
     }
 
-    list
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(section_label("LIVE PREVIEW · 3 TEST ALERTS", p))
+        .child(flat_card(group, p))
 }
 
-fn historical_live_preview(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
+fn historical_live_preview(s: &AppState, p: SilverPalette) -> El {
     let Some(b) = s.builder.as_ref() else {
         return el();
     };
@@ -672,93 +793,87 @@ fn historical_live_preview(s: &AppState, p: SilverPalette, light_angle: f32) -> 
         .count();
     let total = b.historical_preview.len();
 
-    let mut list = col().w_full().gap(8.0).child(
-        row()
-            .w_full()
-            .justify_between()
-            .center_y()
-            .child(section_label("LIVE HISTORICAL PREVIEW", p))
-            .child(
-                text(format!("{matched_count} of {total} matched"))
-                    .font(fonts::AMOUNT_SM)
-                    .color(if matched_count > 0 {
-                        p.verdigris
-                    } else {
-                        p.text_muted
-                    }),
-            ),
-    );
-
-    for row_item in &b.historical_preview {
+    let mut group = col().w_full().py(4.0);
+    for (idx, row_item) in b.historical_preview.iter().enumerate() {
         let hit = row_item.preview.matched;
-        let badge = if hit {
+        let (ic, badge, badge_col) = if hit {
             if b.rule_type == RuleType::Ignore {
-                "WILL IGNORE".to_string()
+                (&icons::CHECK, "Will ignore".to_string(), p.text_secondary)
             } else if let Some(amt) = row_item.preview.amount_minor {
                 let cur = row_item
                     .preview
                     .currency
                     .as_deref()
                     .unwrap_or(&s.active_currency);
-                format!("→ {}", format_amount_minor(amt, cur))
+                (
+                    &icons::CHECK,
+                    format_amount_minor(amt, cur),
+                    p.verdigris,
+                )
             } else {
-                "PARSE ERROR".to_string()
+                (&icons::ALERT, "Parse error".to_string(), p.danger)
             }
         } else {
-            "UNMATCHED".to_string()
+            (&icons::INFO, "Unmatched".to_string(), p.text_muted)
         };
 
-        let badge_col = if hit {
-            if b.rule_type == RuleType::Ignore {
-                p.gold
-            } else if row_item.preview.amount_minor.is_some() {
-                p.verdigris
-            } else {
-                p.danger
-            }
-        } else {
-            p.text_muted
-        };
-
-        let card = col()
+        let mut item = col()
             .key(format!("hist-prev-{}", row_item.notification.id))
             .w_full()
-            .padding(10.0)
+            .px(14.0)
+            .py(11.0)
             .gap(4.0)
-            .fill(p.surface)
             .child(
                 row()
                     .w_full()
                     .justify_between()
                     .center_y()
+                    .gap(8.0)
                     .child(
                         text(row_item.notification.title.clone())
                             .font(fonts::CAPTION)
                             .color(if hit { p.text_primary } else { p.text_muted }),
                     )
-                    .child(text(badge).font(fonts::AMOUNT_SM).color(badge_col)),
+                    .child(
+                        row()
+                            .gap(5.0)
+                            .center_y()
+                            .child(icon(ic, 12.0).color(badge_col))
+                            .child(text(badge).font(fonts::AMOUNT_SM).color(badge_col)),
+                    ),
             )
             .child(
                 text(row_item.notification.body.clone())
                     .w_full()
                     .wrap()
                     .font(fonts::CODE)
-                    .color(if hit { p.text_primary } else { p.text_muted }),
+                    .color(if hit { p.text_secondary } else { p.text_muted }),
             );
 
-        list = list.child(etched_chip(
-            card,
-            p,
-            if hit {
-                BezelAccent::Verdigris
-            } else {
-                BezelAccent::Subtle
-            },
-            10.0,
-            1.1,
-            light_angle,
-        ));
+        if idx > 0 {
+            item = item.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
+        }
+        group = group.child(item);
     }
 
-    list
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(section_label("LIVE HISTORICAL PREVIEW", p))
+                .child(
+                    text(format!("{matched_count} of {total} matched"))
+                        .font(fonts::MICRO)
+                        .color(if matched_count > 0 {
+                            p.verdigris
+                        } else {
+                            p.text_muted
+                        }),
+                ),
+        )
+        .child(flat_card(group, p))
 }

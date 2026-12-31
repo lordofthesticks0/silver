@@ -1,78 +1,75 @@
-use rune::{col, el, row, text, El, Spring};
+use rune::{col, el, icon, row, text, El, Haptic, Tx};
 use silver_core::model::Direction;
 use silver_core::number::format_amount_minor;
 
-use crate::shader::etched_chip;
-use crate::state::{AppState, Tab};
-use crate::theme::{fonts, BezelAccent, SilverPalette};
+use crate::icons;
+use crate::motion;
+use crate::state::{AppState, SpendPeriod, Tab};
+use crate::theme::{fonts, radii, space, BezelAccent, SilverPalette};
 use crate::views::{
-    etched_action_button, etched_card, etched_pill_button, etched_text_field,
-    format_timestamp_short, modal_backdrop, section_label,
+    bottom_sheet, extract_merchant_title, flat_card, flat_text_field, format_currency_parts,
+    format_date_group, format_time_only, hero_card, inline_pill, primary_cta_button,
+    section_label, segmented_control, tonal_button,
 };
 
-pub fn ledger_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
+pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
     let cur = &s.summary.currency;
+    let (cur_prefix, hero_digits) = format_currency_parts(s.summary.net_personal_expense_minor, cur);
 
-    // 1. Flagship Hero Card: Honest Personal Net Spend (never skewed by group bills!)
-    let hero_inner = col()
-        .key("hero-spend-card")
-        .w_full()
-        .padding(18.0)
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(section_label("YOUR SPEND", p))
-                .child(
-                    text(cur.clone())
-                        .font(fonts::AMOUNT_SM)
-                        .color(p.text_muted),
-                ),
-        )
-        .child(
-            text(format_amount_minor(s.summary.net_personal_expense_minor, cur))
-                .key("hero-net-spend")
-                .font(fonts::HERO_AMOUNT)
-                .color(p.text_primary),
-        )
-        .child(
-            text("Only your share counts. Friend splits sit cleanly on their Owes you tab.")
-                .w_full()
-                .wrap()
-                .font(fonts::CAPTION)
-                .color(p.text_secondary),
-        )
-        .child(
-            row()
-                .w_full()
-                .pt(8.0)
-                .gap(12.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], p.subtle_rim)
-                .child(metric_stat(
-                    "GROSS PAID",
-                    format_amount_minor(s.summary.gross_expense_minor, cur),
-                    p.text_secondary,
-                    p,
-                ))
-                .child(metric_stat(
-                    "EXCLUDED SPLITS",
-                    format_amount_minor(s.summary.friend_splits_minor, cur),
-                    p.gold,
-                    p,
-                ))
-                .child(metric_stat(
-                    "TRUE INCOME",
-                    format_amount_minor(s.summary.true_personal_income_minor, cur),
-                    p.verdigris,
-                    p,
-                )),
-        );
+    // Period switcher (Week / Month / Year)
+    let period_opts = [
+        (SpendPeriod::Week, "period-week", SpendPeriod::Week.label().to_string()),
+        (SpendPeriod::Month, "period-month", SpendPeriod::Month.label().to_string()),
+        (SpendPeriod::Year, "period-year", SpendPeriod::Year.label().to_string()),
+    ];
+    let period_seg = segmented_control(
+        "spend-period",
+        &period_opts,
+        s.spend_period,
+        p,
+        |st, val, tx| st.set_spend_period(val, tx),
+    );
 
-    let hero_card = etched_card(hero_inner, p, BezelAccent::SilverBright, &s.light_dir, 0.0);
+    // Delta chip comparing current period vs previous period (or concise net-of-splits pill)
+    let delta_chip = if s.prev_period_net_spend_minor > 0 {
+        let diff = s.summary.net_personal_expense_minor - s.prev_period_net_spend_minor;
+        let pct = ((diff.abs() as f64 / s.prev_period_net_spend_minor as f64) * 100.0).round() as i64;
+        let (arrow, col, bg) = if diff > 0 {
+            ("▲", p.amber, p.amber_tint)
+        } else {
+            ("▼", p.verdigris, p.verdigris_tint)
+        };
+        el().px(9.0)
+            .h(22.0)
+            .center()
+            .radius(radii::PILL)
+            .fill(bg)
+            .child(
+                text(format!("{arrow} {pct}% vs prior {}", s.spend_period.label().to_lowercase()))
+                    .font(fonts::MICRO)
+                    .color(col),
+            )
+    } else if s.summary.friend_splits_minor > 0 {
+        el().px(9.0)
+            .h(22.0)
+            .center()
+            .radius(radii::PILL)
+            .fill(p.silver_tint)
+            .child(
+                text("Net of friend splits")
+                    .font(fonts::MICRO)
+                    .color(p.text_secondary),
+            )
+    } else {
+        el().px(9.0)
+            .h(22.0)
+            .center()
+            .radius(radii::PILL)
+            .fill(p.silver_tint)
+            .child(text(cur.clone()).font(fonts::MICRO).color(p.text_secondary))
+    };
 
-    // 2. Champagne Gold "Owes You" Summary Card (jumps straight to Friends tab)
+    // Integrated Owes You footer row inside the Hero card
     let owed = s.summary.total_owed_to_you_minor;
     let unpaid_friends_count = s
         .friend_balances
@@ -80,25 +77,32 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .filter(|f| f.owes_you_minor > 0)
         .count();
 
-    let owes_inner = row()
+    let owes_footer = row()
         .key("owes-you-banner")
         .w_full()
-        .padding(14.0)
+        .pt(12.0)
         .justify_between()
         .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.divider)
         .press(p.surface_pressed)
-        .on_press(|st: &mut AppState| st.tab = Tab::Friends)
+        .radius(radii::CONTROL)
+        .on_press(|st: &mut AppState, tx: &mut Tx| st.switch_tab(Tab::Friends, tx))
         .child(
-            col()
-                .gap(3.0)
-                .child(section_label("OWES YOU", p))
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    el().size(7.0, 7.0)
+                        .radius(radii::PILL)
+                        .fill(if owed > 0 { p.gold } else { p.text_muted }),
+                )
                 .child(
                     text(if unpaid_friends_count == 0 {
-                        "Everyone is settled up".to_string()
+                        "Everyone settled up".to_string()
                     } else if unpaid_friends_count == 1 {
-                        "1 friend has unpaid splits".to_string()
+                        "Owed to you · 1 friend".to_string()
                     } else {
-                        format!("{unpaid_friends_count} friends have unpaid splits")
+                        format!("Owed to you · {unpaid_friends_count} friends")
                     })
                     .font(fonts::CAPTION)
                     .color(p.text_secondary),
@@ -106,75 +110,225 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         )
         .child(
             row()
-                .gap(8.0)
+                .gap(5.0)
                 .center_y()
                 .child(
                     text(format_amount_minor(owed, cur))
-                        .font(fonts::AMOUNT_LG)
+                        .font(fonts::AMOUNT_MD)
                         .color(if owed > 0 { p.gold } else { p.text_secondary }),
                 )
-                .child(text("›").font(fonts::AMOUNT_LG).color(p.text_muted)),
+                .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(p.text_muted)),
         );
-    let owes_card = etched_card(
-        owes_inner,
+
+    // 1. Flagship Hero Card (sole Tier-1 WGSL SDF bezel on Spend)
+    let mut hero_inner = col()
+        .key("hero-spend-card")
+        .w_full()
+        .padding(space::CARD_PAD)
+        .gap(14.0)
+        .child(period_seg)
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .child(section_label(s.spend_period.hero_title(), p))
+                        .child(
+                            el().key("spend-explainer-toggle")
+                                .label("How personal spend is calculated")
+                                .size(24.0, 24.0)
+                                .center()
+                                .radius(radii::PILL)
+                                .press(p.surface_pressed)
+                                .on_press(|st: &mut AppState| {
+                                    st.show_spend_explainer = !st.show_spend_explainer;
+                                })
+                                .child(icon(&icons::INFO, 15.0).color(if s.show_spend_explainer {
+                                    p.text_primary
+                                } else {
+                                    p.text_muted
+                                })),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(6.0)
+                        .items_end()
+                        .child(
+                            text(cur_prefix)
+                                .font(fonts::HERO_CURRENCY)
+                                .color(p.text_muted)
+                                .pb(5.0),
+                        )
+                        .child(
+                            text(hero_digits)
+                                .key("hero-net-spend")
+                                .font(fonts::HERO_AMOUNT)
+                                .color(p.text_primary),
+                        ),
+                )
+                .child(row().gap(8.0).center_y().child(delta_chip)),
+        );
+
+    // Collapsible explainer (hidden by default so hero stays clean & uncluttered)
+    let explainer = el()
+        .key("spend-explainer-box")
+        .w_full()
+        .animated_height_auto(s.show_spend_explainer, motion::UI)
+        .child(
+            el().w_full()
+                .px(12.0)
+                .py(9.0)
+                .radius(radii::CONTROL)
+                .fill(p.surface_2)
+                .child(
+                    text("Only your share counts toward personal spend. Friend splits sit cleanly in Friends and never inflate your expenses or income.")
+                        .w_full()
+                        .wrap()
+                        .font(fonts::CAPTION)
+                        .color(p.text_secondary),
+                ),
+        );
+    hero_inner = hero_inner.child(explainer);
+
+    // 3 compact metric tiles (Paid / Splits / Income)
+    hero_inner = hero_inner
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(metric_tile(
+                    "Paid",
+                    format_amount_minor(s.summary.gross_expense_minor, cur),
+                    p.text_secondary,
+                    p.text_primary,
+                    p,
+                ))
+                .child(metric_tile(
+                    "Splits",
+                    format_amount_minor(s.summary.friend_splits_minor, cur),
+                    p.gold,
+                    p.gold,
+                    p,
+                ))
+                .child(metric_tile(
+                    "Income",
+                    format_amount_minor(s.summary.true_personal_income_minor, cur),
+                    p.verdigris,
+                    p.verdigris,
+                    p,
+                )),
+        )
+        .child(owes_footer);
+
+    let hero = hero_card(
+        hero_inner,
         p,
-        if owed > 0 {
-            BezelAccent::Gold
-        } else {
-            BezelAccent::Subtle
-        },
+        BezelAccent::SilverBright,
         &s.light_dir,
-        0.0,
-    );
+        &s.hero_pulse,
+    )
+    .transition(motion::card_enter());
 
-    let mut content = col().w_full().gap(14.0).child(hero_card).child(owes_card);
+    let mut content = col().w_full().gap(space::SECTION_GAP).child(hero);
 
-    // 3. Category Breakdown (Net personal spend per category)
+    // 2. Category Breakdown (flat elevated card: stacked horizontal bar + full-width rows)
     if !s.summary.by_category.is_empty() {
-        let max_cat = s
-            .summary
-            .by_category
+        let top_cats: Vec<_> = s.summary.by_category.iter().take(5).collect();
+        let total_cat: i64 = top_cats
+            .iter()
+            .map(|c| c.net_amount_minor)
+            .sum::<i64>()
+            .max(1);
+        let max_cat = top_cats
             .iter()
             .map(|c| c.net_amount_minor)
             .max()
             .unwrap_or(1)
             .max(1);
-        let mut cat_col = col().w_full().padding(14.0).gap(10.0).child(section_label(
-            "BY CATEGORY (YOUR SHARE)",
-            p,
-        ));
-        for cat in s.summary.by_category.iter().take(5) {
-            let ratio = (cat.net_amount_minor as f32 / max_cat as f32).clamp(0.06, 1.0);
-            let bar_fill = el()
-                .key(format!("cat-bar-{}", cat.category_name))
-                .w(220.0 * ratio)
-                .h(3.0)
-                .radius(2.0)
-                .fill(p.text_primary)
-                .motion(Spring::new(0.32, 0.85));
-            let track = el()
+
+        // Stacked single horizontal proportion bar using neutral silver tones
+        let mut stacked_bar = row().key("cat-stacked-bar").w_full().h(6.0).gap(2.5);
+        for (i, cat) in top_cats.iter().enumerate() {
+            let share = (cat.net_amount_minor as f32 / total_cat as f32).clamp(0.04, 1.0);
+            let tone = p.cat_tones[i % p.cat_tones.len()];
+            stacked_bar = stacked_bar.child(
+                el().key(format!("cat-seg-{}", cat.category_name))
+                    .grow(share)
+                    .h(6.0)
+                    .radius(3.0)
+                    .fill(tone)
+                    .motion(motion::UI),
+            );
+        }
+
+        let mut cat_col = col()
+            .w_full()
+            .padding(space::CARD_PAD)
+            .gap(12.0)
+            .child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .center_y()
+                    .child(section_label("BY CATEGORY", p))
+                    .child(text("Your share").font(fonts::MICRO).color(p.text_muted)),
+            )
+            .child(stacked_bar);
+
+        for (i, cat) in top_cats.iter().enumerate() {
+            let ratio = (cat.net_amount_minor as f32 / max_cat as f32).clamp(0.04, 1.0);
+            let remainder = (1.0 - ratio).max(0.001);
+            let tone = p.cat_tones[i % p.cat_tones.len()];
+            let cat_icon = icons::icon_for_category(&cat.category_name);
+
+            // Full-width responsive track (fixes old hardcoded 220*ratio bug!)
+            let track = row()
                 .w_full()
                 .h(3.0)
                 .radius(2.0)
-                .fill(p.subtle_rim)
-                .child(bar_fill);
+                .fill(p.divider)
+                .child(
+                    el().key(format!("cat-bar-{}", cat.category_name))
+                        .grow(ratio)
+                        .h(3.0)
+                        .radius(2.0)
+                        .fill(tone)
+                        .motion(motion::UI),
+                )
+                .child(el().grow(remainder).h(3.0));
 
             cat_col = cat_col.child(
                 col()
                     .w_full()
-                    .gap(5.0)
+                    .gap(6.0)
                     .child(
                         row()
                             .w_full()
                             .justify_between()
                             .center_y()
+                            .gap(10.0)
                             .child(
-                                text(format!(
-                                    "{} ({})",
-                                    cat.category_name, cat.transaction_count
-                                ))
-                                .font(fonts::BODY)
-                                .color(p.text_primary),
+                                row()
+                                    .gap(8.0)
+                                    .center_y()
+                                    .grow(1.0)
+                                    .shrink()
+                                    .child(icon(cat_icon, 15.0).color(tone))
+                                    .child(
+                                        text(cat.category_name.clone())
+                                            .font(fonts::BODY)
+                                            .color(p.text_primary),
+                                    )
+                                    .child(
+                                        text(format!("{}", cat.transaction_count))
+                                            .font(fonts::MICRO)
+                                            .color(p.text_muted),
+                                    ),
                             )
                             .child(
                                 text(format_amount_minor(cat.net_amount_minor, cur))
@@ -185,44 +339,39 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                     .child(track),
             );
         }
-        content = content.child(etched_card(
-            cat_col,
-            p,
-            BezelAccent::Silver,
-            &s.light_dir,
-            0.0,
-        ));
+
+        content = content.child(
+            flat_card(cat_col, p)
+                .key("category-card")
+                .transition(motion::card_enter())
+                .enter_delay(motion::card_stagger_delay(1)),
+        );
     }
 
-    // 4. Ledger Activity Rows
-    content = content.child(
+    // 3. Flat Grouped Activity List with Sticky Date Headers
+    let mut activity = col().w_full().gap(10.0).child(
         row()
             .w_full()
             .justify_between()
             .center_y()
             .child(section_label(
-                &format!("TRANSACTIONS ({})", s.transactions.len()),
+                &format!("ACTIVITY · {}", s.transactions.len()),
                 p,
-            ))
-            .child(
-                text("Tap Split on any expense")
-                    .font(fonts::CAPTION)
-                    .color(p.text_muted),
-            ),
+            )),
     );
 
     if s.transactions.is_empty() {
-        let empty_card = col()
+        let empty = col()
             .w_full()
-            .padding(18.0)
-            .gap(10.0)
+            .padding(20.0)
+            .gap(12.0)
             .child(
-                text("No transactions logged yet")
+                text("No transactions yet")
                     .font(fonts::CARD_TITLE)
                     .color(p.text_primary),
             )
             .child(
-                text("Captured notifications appear in your Inbox, or load sample data to explore splits and rules right away.")
+                text("Captured banking alerts land in Inbox, or load realistic sample data to explore splits and rules.")
                     .w_full()
                     .wrap()
                     .font(fonts::CAPTION)
@@ -232,57 +381,89 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 row()
                     .gap(8.0)
                     .child(
-                        etched_pill_button(
-                            "empty-load-demo",
-                            "Load Sample Data",
-                            p,
-                            BezelAccent::SilverBright,
-                            p.text_primary,
-                            light_angle,
-                        )
-                        .on_press(|st: &mut AppState| st.load_demo_dataset()),
+                        tonal_button("empty-load-demo", "Load Sample Data", p, None)
+                            .on_press(|st: &mut AppState| st.load_demo_dataset()),
                     )
                     .child(
-                        etched_pill_button(
-                            "empty-open-tutorial",
-                            "20s Tutorial",
-                            p,
-                            BezelAccent::Gold,
-                            p.gold,
-                            light_angle,
-                        )
-                        .on_press(|st: &mut AppState| st.open_tutorial()),
+                        tonal_button("empty-open-tutorial", "20s Tutorial", p, None)
+                            .on_press(|st: &mut AppState| st.open_tutorial()),
                     ),
             );
-        content = content.child(etched_card(
-            empty_card,
-            p,
-            BezelAccent::Silver,
-            &s.light_dir,
-            0.0,
-        ));
+        activity = activity.child(flat_card(empty, p));
     } else {
-        for tx_view in &s.transactions {
-            content = content.child(transaction_row(tx_view, p, light_angle, &s.light_dir));
+        // Group consecutive transactions by formatted date label
+        let mut groups: Vec<(String, Vec<&silver_core::model::TransactionView>)> = Vec::new();
+        for tv in &s.transactions {
+            let day = format_date_group(tv.transaction.occurred_at);
+            if let Some(last) = groups.last_mut()
+                && last.0 == day
+            {
+                last.1.push(tv);
+            } else {
+                groups.push((day, vec![tv]));
+            }
+        }
+
+        for (g_idx, (day_label, rows)) in groups.into_iter().enumerate() {
+            let sticky_day = row()
+                .key(format!("date-hdr-{g_idx}-{day_label}"))
+                .w_full()
+                .py(5.0)
+                .fill(p.canvas)
+                .sticky_top(0.0)
+                .child(text(day_label).font(fonts::CAPTION).color(p.text_muted));
+
+            let mut group_box = col().w_full().py(4.0);
+            for (r_idx, tv) in rows.iter().enumerate() {
+                let is_first = r_idx == 0;
+                group_box = group_box.child(transaction_row(tv, p, is_first));
+            }
+
+            activity = activity.child(
+                col()
+                    .w_full()
+                    .gap(6.0)
+                    .transition(motion::card_enter())
+                    .enter_delay(motion::card_stagger_delay(2 + g_idx))
+                    .child(sticky_day)
+                    .child(flat_card(group_box, p)),
+            );
         }
     }
 
+    content = content.child(activity);
     content
 }
 
-fn metric_stat(label: &str, value: String, value_color: rune::Color, p: SilverPalette) -> El {
+fn metric_tile(
+    label: &str,
+    value: String,
+    dot_color: rune::Color,
+    value_color: rune::Color,
+    p: SilverPalette,
+) -> El {
     col()
         .grow(1.0)
-        .gap(3.0)
-        .child(text(label).font(fonts::SECTION_LABEL).color(p.text_muted))
+        .shrink()
+        .px(10.0)
+        .py(9.0)
+        .gap(4.0)
+        .radius(radii::CONTROL + 2.0)
+        .fill(p.surface_2)
+        .child(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(el().size(5.5, 5.5).radius(radii::PILL).fill(dot_color))
+                .child(text(label).font(fonts::MICRO).color(p.text_muted)),
+        )
         .child(text(value).font(fonts::AMOUNT_SM).color(value_color))
 }
 
 fn transaction_row(
     tv: &silver_core::model::TransactionView,
     p: SilverPalette,
-    light_angle: f32,
-    light_dir: &rune::Live<[f32; 2]>,
+    is_first: bool,
 ) -> El {
     let tx = &tv.transaction;
     let cur = &tx.currency;
@@ -303,118 +484,127 @@ fn transaction_row(
         Direction::Transfer => p.text_secondary,
     };
 
-    let cat_label = tv.category_name.as_deref().unwrap_or("Uncategorized");
-    let app_label = tv.app_name.as_deref().unwrap_or("Manual");
-    let when = format_timestamp_short(tx.occurred_at);
+    let title = extract_merchant_title(&tx.notes);
+    let time_str = format_time_only(tx.occurred_at);
 
-    let mut meta_row = row()
-        .w_full()
-        .justify_between()
-        .center_y()
-        .gap(8.0)
+    // Clean subtitle: skip redundant "Uncategorized ·" noise
+    let mut sub_parts: Vec<&str> = Vec::new();
+    if let Some(ref c) = tv.category_name
+        && !c.eq_ignore_ascii_case("uncategorized")
+    {
+        sub_parts.push(c.as_str());
+    }
+    if let Some(ref app) = tv.app_name {
+        sub_parts.push(app.as_str());
+    } else if sub_parts.is_empty() {
+        sub_parts.push("Manual");
+    }
+    let subtitle = if time_str.is_empty() {
+        sub_parts.join(" · ")
+    } else {
+        format!("{} · {time_str}", sub_parts.join(" · "))
+    };
+
+    // Leading 36px category/direction glyph badge
+    let (glyph_icon, glyph_bg, glyph_fg) = match tx.direction {
+        Direction::Income => (&icons::CAT_INCOME, p.verdigris_tint, p.verdigris),
+        _ => {
+            let cat_name = tv.category_name.as_deref().unwrap_or("");
+            let bg = if has_splits { p.gold_tint } else { p.surface_3 };
+            let fg = if has_splits { p.gold } else { p.text_secondary };
+            (icons::icon_for_category(cat_name), bg, fg)
+        }
+    };
+
+    let leading = el()
+        .size(36.0, 36.0)
+        .center()
+        .radius(radii::PILL)
+        .fill(glyph_bg)
+        .child(icon(glyph_icon, 16.0).color(glyph_fg));
+
+    let mut text_col = col()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
         .child(
-            text(format!("{cat_label} · {app_label} · {when}"))
-                .font(fonts::CAPTION)
-                .color(p.text_muted)
-                .shrink(),
-        );
+            text(title)
+                .font(fonts::CARD_TITLE)
+                .color(p.text_primary)
+                .wrap(),
+        )
+        .child(text(subtitle).font(fonts::CAPTION).color(p.text_muted));
 
+    if has_splits {
+        let names = tv
+            .splits
+            .iter()
+            .map(|s| s.friend_name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        text_col = text_col.child(
+            text(format!(
+                "Split with {names} · Paid {}",
+                format_amount_minor(tx.total_amount_minor, cur)
+            ))
+            .font(fonts::MICRO)
+            .color(p.gold)
+            .wrap(),
+        );
+    } else if is_repayment_income {
+        text_col = text_col.child(
+            text("Linked repayment · Excluded from income")
+                .font(fonts::MICRO)
+                .color(p.verdigris),
+        );
+    }
+
+    let mut right_col = col().items_end().gap(5.0).child(
+        text(amount_str)
+            .font(fonts::AMOUNT_MD)
+            .color(amount_color),
+    );
+
+    // Inline Split pill on expense rows (kept per user preference #2!)
     if tx.direction == Direction::Expense {
         let split_label = if has_splits {
-            format!("Split ({})", tv.splits.len())
+            format!("Split · {}", tv.splits.len())
         } else {
             "Split".to_string()
         };
-        let split_btn = etched_chip(
-            el()
-                .key(format!("split-tx-{tx_id}"))
-                .px(10.0)
-                .h(26.0)
-                .center()
-                .fill(p.surface)
-                .press(p.surface_pressed)
-                .on_press(move |st: &mut AppState| st.open_split_modal(tx_id))
-                .child(
-                    text(split_label)
-                        .font(fonts::CAPTION)
-                        .color(if has_splits { p.gold } else { p.text_secondary }),
-                ),
+        let split_pill = inline_pill(
+            format!("split-tx-{tx_id}"),
+            split_label,
             p,
             if has_splits {
-                BezelAccent::Gold
+                Some(BezelAccent::Gold)
             } else {
-                BezelAccent::Subtle
+                None
             },
-            999.0,
-            1.1,
-            light_angle,
-        );
-        meta_row = meta_row.child(split_btn);
+        )
+        .on_press(move |st: &mut AppState, tx: &mut Tx| {
+            tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
+            st.open_split_modal(tx_id);
+        });
+        right_col = right_col.child(split_pill);
     }
 
-    let mut card = col()
+    let mut row_el = row()
         .key(format!("tx-row-{tx_id}"))
         .w_full()
-        .padding(14.0)
-        .gap(6.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(10.0)
-                .child(
-                    text(tx.notes.clone())
-                        .font(fonts::CARD_TITLE)
-                        .color(p.text_primary)
-                        .grow(1.0)
-                        .shrink()
-                        .wrap(),
-                )
-                .child(text(amount_str).font(fonts::AMOUNT_MD).color(amount_color)),
-        );
+        .px(14.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .child(leading)
+        .child(text_col)
+        .child(right_col);
 
-    if has_splits {
-        let split_names = tv
-            .splits
-            .iter()
-            .map(|s| format!("{} {}", s.friend_name, format_amount_minor(s.split.amount_minor, cur)))
-            .collect::<Vec<_>>()
-            .join(" · ");
-        card = card.child(
-            text(format!(
-                "Paid {} total · Friends: {split_names}",
-                format_amount_minor(tx.total_amount_minor, cur)
-            ))
-            .w_full()
-            .wrap()
-            .font(fonts::CAPTION)
-            .color(p.gold),
-        );
-    } else if is_repayment_income {
-        card = card.child(
-            text(format!(
-                "Linked repayment ({}) · Excluded from personal income",
-                format_amount_minor(tv.linked_repayment_minor, cur)
-            ))
-            .w_full()
-            .wrap()
-            .font(fonts::CAPTION)
-            .color(p.verdigris),
-        );
+    if !is_first {
+        row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], p.divider);
     }
 
-    card = card.child(meta_row);
-
-    let bezel = if has_splits {
-        BezelAccent::Gold
-    } else if is_repayment_income {
-        BezelAccent::Verdigris
-    } else {
-        BezelAccent::Subtle
-    };
-
-    etched_card(card, p, bezel, light_dir, 0.0)
+    row_el
 }
 
 pub fn manual_tx_overlay(
@@ -427,51 +617,36 @@ pub fn manual_tx_overlay(
         return el();
     };
 
-    let mut dir_row = row().w_full().gap(8.0);
-    for dir in [Direction::Expense, Direction::Income, Direction::Transfer] {
-        let active = modal.direction == dir;
-        let accent = if active {
-            match dir {
-                Direction::Income => BezelAccent::Verdigris,
-                _ => BezelAccent::SilverBright,
+    let dir_opts = [
+        (Direction::Expense, "manual-dir-expense", "Expense".to_string()),
+        (Direction::Income, "manual-dir-income", "Income".to_string()),
+        (Direction::Transfer, "manual-dir-transfer", "Transfer".to_string()),
+    ];
+    let dir_seg = segmented_control(
+        "manual-dir",
+        &dir_opts,
+        modal.direction,
+        p,
+        |st, dir, tx| {
+            tx.haptic(Haptic::Selection);
+            if let Some(m) = st.manual_tx_modal.as_mut() {
+                m.direction = dir;
             }
-        } else {
-            BezelAccent::Subtle
-        };
-        dir_row = dir_row.child(
-            etched_pill_button(
-                format!("manual-dir-{}", dir.as_str()),
-                dir.label(),
-                p,
-                accent,
-                if active { p.text_primary } else { p.text_secondary },
-                light_angle,
-            )
-            .grow(1.0)
-            .on_press(move |st: &mut AppState| {
-                if let Some(m) = st.manual_tx_modal.as_mut() {
-                    m.direction = dir;
-                }
-            }),
-        );
-    }
+        },
+    );
 
     let mut cur_row = row().w_full().gap(6.0);
     for cur in ["IDR", "USD", "SGD", "EUR", "MYR"] {
         let active = modal.currency == cur;
         cur_row = cur_row.child(
-            etched_pill_button(
+            tonal_button(
                 format!("manual-cur-{cur}"),
                 cur,
                 p,
-                if active {
-                    BezelAccent::SilverBright
-                } else {
-                    BezelAccent::Subtle
-                },
-                if active { p.text_primary } else { p.text_secondary },
-                light_angle,
+                if active { Some(BezelAccent::SilverBright) } else { None },
             )
+            .h(32.0)
+            .px(11.0)
             .on_press(move |st: &mut AppState| {
                 if let Some(m) = st.manual_tx_modal.as_mut() {
                     m.currency = cur.to_string();
@@ -485,18 +660,14 @@ pub fn manual_tx_overlay(
         let cid = cat.id;
         let active = modal.category_id == Some(cid);
         cat_row = cat_row.child(
-            etched_pill_button(
+            tonal_button(
                 format!("manual-cat-{cid}"),
                 cat.name.clone(),
                 p,
-                if active {
-                    BezelAccent::SilverBright
-                } else {
-                    BezelAccent::Subtle
-                },
-                if active { p.text_primary } else { p.text_secondary },
-                light_angle,
+                if active { Some(BezelAccent::SilverBright) } else { None },
             )
+            .h(32.0)
+            .px(11.0)
             .on_press(move |st: &mut AppState| {
                 if let Some(m) = st.manual_tx_modal.as_mut() {
                     m.category_id = Some(cid);
@@ -505,47 +676,30 @@ pub fn manual_tx_overlay(
         );
     }
 
-    let amount_field = etched_text_field(
+    let amount_field = flat_text_field(
         "manual-amount-input",
         &modal.amount_input,
         "Amount (e.g. 45.000)",
         fonts::AMOUNT_MD,
         p,
-        light_angle,
-        42.0,
+        44.0,
     )
     .on_edit_opt(|st: &mut AppState| st.manual_tx_modal.as_mut().map(|m| &mut m.amount_input));
 
-    let notes_field = etched_text_field(
+    let notes_field = flat_text_field(
         "manual-notes-input",
         &modal.notes_input,
-        "Notes (e.g. Coffee with Budi)",
+        "Merchant or note (e.g. Coffee with Budi)",
         fonts::BODY,
         p,
-        light_angle,
-        42.0,
+        44.0,
     )
     .on_edit_opt(|st: &mut AppState| st.manual_tx_modal.as_mut().map(|m| &mut m.notes_input));
 
-    let mut sheet = col()
+    let mut body = col()
         .w_full()
-        .padding(16.0)
         .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Log Transaction").font(fonts::SCREEN_TITLE).color(p.text_primary))
-                .child(
-                    text("Close")
-                        .key("manual-close")
-                        .font(fonts::BUTTON)
-                        .color(p.text_secondary)
-                        .on_press(|st: &mut AppState| st.manual_tx_modal = None),
-                ),
-        )
-        .child(dir_row)
+        .child(dir_seg)
         .child(amount_field)
         .child(cur_row)
         .child(section_label("CATEGORY", p))
@@ -553,27 +707,26 @@ pub fn manual_tx_overlay(
         .child(notes_field);
 
     if let Some(ref err) = modal.error {
-        sheet = sheet.child(text(err.clone()).font(fonts::CAPTION).color(p.danger));
+        body = body.child(text(err.clone()).font(fonts::CAPTION).color(p.danger));
     }
 
-    sheet = sheet.child(
-        etched_action_button(
-            "manual-save-btn",
-            "Save Entry",
-            p,
-            BezelAccent::SilverBright,
-            p.text_primary,
-            light_angle,
-        )
-        .on_press(|st: &mut AppState| st.save_manual_tx()),
+    body = body.child(
+        primary_cta_button("manual-save-btn", "Save Entry", p, light_angle)
+            .on_press(|st: &mut AppState, tx: &mut Tx| {
+                tx.haptic(Haptic::Impact(rune::ImpactStrength::Medium));
+                st.save_manual_tx();
+            }),
     );
 
-    let card = etched_card(sheet, p, BezelAccent::SilverBright, &s.light_dir, 0.0);
-    modal_backdrop(
+    bottom_sheet(
         "manual-tx-modal",
+        "Log Transaction",
+        None,
+        "manual-close",
         p,
         bottom_inset,
+        s.sheet_drag_y,
         |st| st.manual_tx_modal = None,
-        card,
+        body,
     )
 }

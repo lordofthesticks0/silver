@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod android_bridge;
+pub mod icons;
+pub mod motion;
 pub mod shader;
 pub mod state;
 pub mod theme;
@@ -18,22 +20,27 @@ pub fn handle_global_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool 
         // Android Back button maps to Escape: close open modals / builder first before exiting.
         if s.pack_modal.is_some() {
             s.pack_modal = None;
+            s.sheet_drag_y = 0.0;
             return true;
         }
         if s.simulate_modal.is_some() {
             s.simulate_modal = None;
+            s.sheet_drag_y = 0.0;
             return true;
         }
         if s.manual_tx_modal.is_some() {
             s.manual_tx_modal = None;
+            s.sheet_drag_y = 0.0;
             return true;
         }
         if s.link_repayment_modal.is_some() {
             s.link_repayment_modal = None;
+            s.sheet_drag_y = 0.0;
             return true;
         }
         if s.split_modal.is_some() {
             s.split_modal = None;
+            s.sheet_drag_y = 0.0;
             return true;
         }
         if s.builder.is_some() {
@@ -51,6 +58,7 @@ pub fn handle_global_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool 
 fn seed_scene_demo(s: &mut AppState) {
     s.load_demo_dataset();
     s.toast = None;
+    s.toast_remaining_secs = 0.0;
 }
 
 fn scene_demo_ledger(s: &mut AppState) {
@@ -92,10 +100,16 @@ fn scene_rule_builder(s: &mut AppState) {
             for tok in &tokens {
                 match tok.text.as_str() {
                     "Transaksi" | "QRIS" | "Rp" | "berhasil" => {
-                        b.visual_spec.set_role(tok.visual_index, silver_core::model::TokenRole::Anchor);
+                        b.visual_spec.set_role(
+                            tok.visual_index,
+                            silver_core::model::TokenRole::Anchor,
+                        );
                     }
                     "120.000" => {
-                        b.visual_spec.set_role(tok.visual_index, silver_core::model::TokenRole::Amount);
+                        b.visual_spec.set_role(
+                            tok.visual_index,
+                            silver_core::model::TokenRole::Amount,
+                        );
                         b.selected_token = Some(tok.visual_index);
                     }
                     _ => {}
@@ -128,6 +142,20 @@ fn scene_split_modal(s: &mut AppState) {
     }
 }
 
+fn scene_manual_sheet(s: &mut AppState) {
+    seed_scene_demo(s);
+    s.tab = Tab::Spend;
+    s.open_manual_tx_modal();
+}
+
+fn scene_link_sheet(s: &mut AppState) {
+    seed_scene_demo(s);
+    s.tab = Tab::Friends;
+    if let Some(fb) = s.friend_balances.iter().find(|f| f.owes_you_minor > 0).cloned() {
+        s.open_link_repayment_modal(fb.friend.id, fb.friend.name);
+    }
+}
+
 fn scene_settings(s: &mut AppState) {
     seed_scene_demo(s);
     s.tab = Tab::Settings;
@@ -135,6 +163,11 @@ fn scene_settings(s: &mut AppState) {
     s.host_status.listener_killed = true;
     s.host_status.listener_exit_reason = "REASON_LOW_MEMORY".into();
     s.host_status.oem_manufacturer = "Xiaomi".into();
+}
+
+fn scene_light_settings(s: &mut AppState) {
+    scene_settings(s);
+    s.theme = ThemeMode::Light;
 }
 
 pub fn app_spec() -> AppSpec<AppState> {
@@ -147,8 +180,12 @@ pub fn app_spec() -> AppSpec<AppState> {
             ("builder", scene_rule_builder),
             ("friends", scene_friends),
             ("split", scene_split_modal),
+            ("manual", scene_manual_sheet),
+            ("link", scene_link_sheet),
             ("settings", scene_settings),
+            ("light_settings", scene_light_settings),
         ],
+        poll: Some(AppState::poll_frame),
         on_key: Some(handle_global_key),
         ..AppSpec::new("Silver", (390.0, 844.0), AppState::open_default, root_view)
     }
@@ -169,11 +206,14 @@ mod tests {
     use silver_core::model::TokenRole;
 
     fn tap_key(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
         let (x, y) = rt
             .find(key)
             .unwrap_or_else(|| panic!("expected element key `{key}` in view tree"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
+        rt.settle_all();
         rt.frame(1.0 / 60.0);
     }
 
@@ -188,12 +228,19 @@ mod tests {
         rt.set_safe_area([36.0, 0.0, 24.0, 0.0]);
         rt.frame(0.0);
 
-        // 1. Verify flagship dark theme default & toggle to Light (Engraved Gunmetal) and back.
+        // 1. Verify flagship dark theme default, switch theme & tilt toggle in Settings, and switch back.
         assert_eq!(rt.state.theme, ThemeMode::Dark);
-        tap_key(&mut rt, "theme-toggle");
+        assert!(rt.state.tilt_light_enabled);
+        tap_key(&mut rt, "tab-settings");
+        assert_eq!(rt.state.tab, Tab::Settings);
+        tap_key(&mut rt, "theme-light-btn");
         assert_eq!(rt.state.theme, ThemeMode::Light);
-        tap_key(&mut rt, "theme-toggle");
+        tap_key(&mut rt, "theme-dark-btn");
         assert_eq!(rt.state.theme, ThemeMode::Dark);
+        tap_key(&mut rt, "tilt-light-toggle");
+        assert!(!rt.state.tilt_light_enabled);
+        tap_key(&mut rt, "tilt-light-toggle");
+        assert!(rt.state.tilt_light_enabled);
 
         // 2. Navigate to Inbox & open the first BCA notification -> launches 20s Tutorial on first open!
         tap_key(&mut rt, "tab-inbox");
@@ -209,7 +256,7 @@ mod tests {
         tap_key(&mut rt, &format!("notif-{bca_id}"));
         assert!(rt.state.builder.as_ref().unwrap().tutorial_mode);
 
-        // Complete interactive tutorial steps: tap 35.000 (token 3), Pembayaran (0), berhasil (7), then merge Rp + .
+        // Complete interactive tutorial steps: tap 35.000 (token 3), Pembayaran (0), berhasil (7), then finish.
         tap_key(&mut rt, "token-chip-3");
         tap_key(&mut rt, "token-chip-0");
         tap_key(&mut rt, "token-chip-7");
@@ -282,9 +329,14 @@ mod tests {
 
         tap_key(&mut rt, &format!("friend-header-{budi}"));
         assert_eq!(rt.state.expanded_friend_id, Some(budi));
+        // Settle animated_height_auto expansion before tapping button inside detail area
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
 
         tap_key(&mut rt, &format!("link-income-{budi}"));
         assert!(rt.state.link_repayment_modal.is_some());
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
         tap_key(&mut rt, "link-repay-confirm");
         assert!(rt.state.link_repayment_modal.is_none());
 
