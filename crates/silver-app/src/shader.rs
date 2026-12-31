@@ -1,15 +1,16 @@
 use std::sync::LazyLock;
 
-use rune::{El, ElementShader, Live, ShaderSpec, ShaderUniforms, Spring};
+use rune::{El, ElementShader, Live, ShaderSpec, ShaderUniforms};
 
-use crate::theme::{BezelAccent, SilverPalette, ThemeMode};
+use crate::motion;
+use crate::theme::{radii, BezelAccent, SilverPalette, ThemeMode};
 
-/// Liquid Silver Bezel (Dark Mode) & Engraved Gunmetal (Light Mode) WGSL SDF shader.
+/// Machined Liquid Silver Bezel (Dark Mode) & Brushed Gunmetal (Light Mode) WGSL SDF shader.
 ///
-/// Keeps card interiors pitch-black `#000000` (or warm alabaster `#F3F2EE`) so text stays
-/// razor-sharp, while rendering a 1–1.5 px SDF rounded-rectangle bezel with a directional
-/// specular highlight that sweeps around the rounded corners in response to live scroll
-/// velocity and touch/pointer motion.
+/// Reserved strictly for **Hero-tier** containers (1 per screen + active bottom sheet) so the
+/// directional specular sheen reads as intentional machined metal rather than outline noise.
+/// Light mode uses a balanced brushed-metal gradient with a subtle specular highlight so edges
+/// remain crisp all the way around (never disappearing into white).
 const SILVER_ETCH_WGSL: &str = r#"
 fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - b + vec2<f32>(r, r);
@@ -34,7 +35,7 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
 
     let raw_radius = rune_param(0u);
     let r = clamp(raw_radius, 1.0, min(half.x, half.y));
-    let thickness = clamp(rune_param(1u), 0.9, 2.2);
+    let thickness = clamp(rune_param(1u), 0.9, 2.4);
     let light_mode = rune_param(2u);
     let intensity = rune_param(3u);
 
@@ -61,31 +62,30 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
 
     let n = sd_normal(p, half, r);
     let ndotl = dot(n, light_dir);
-    let spec_primary = pow(max(ndotl, 0.0), 3.2);
-    let spec_secondary = pow(max(-ndotl, 0.0), 2.8);
-    // Anisotropic corner sheen catches highlights sharply as they curve around rounded corners.
-    let corner_glint = pow(abs(n.x * n.y) * 2.0, 1.6) * (0.35 + 0.65 * max(ndotl, 0.0));
+    let spec_primary = pow(max(ndotl, 0.0), 3.0);
+    let spec_secondary = pow(max(-ndotl, 0.0), 2.6);
+    // Anisotropic corner sheen catches light crisply around the rounded corner arcs.
+    let corner_glint = pow(abs(n.x * n.y) * 2.0, 1.5) * (0.38 + 0.62 * max(ndotl, 0.0));
 
     var rim_rgb = accent.rgb;
     var rim_alpha = accent.a;
 
     if (light_mode < 0.5) {
-        // Dark Mode: silver wire inlaid into pure pitch-black lacquer.
-        let platinum = vec3<f32>(0.96, 0.97, 0.99);
-        let glint = clamp((spec_primary * 0.95 + corner_glint * 0.55 + spec_secondary * 0.18) * intensity, 0.0, 1.0);
-        rim_rgb = mix(accent.rgb * 0.62, mix(accent.rgb, platinum, 0.62), glint);
-        rim_alpha = clamp((0.30 + 0.66 * glint + 0.28 * pulse) * accent.a, 0.0, 1.0);
+        // Dark Mode: brushed platinum / semantic metal inlaid into dark obsidian dial.
+        let platinum = vec3<f32>(0.97, 0.98, 1.0);
+        let glint = clamp((spec_primary * 0.92 + corner_glint * 0.60 + spec_secondary * 0.16) * intensity, 0.0, 1.0);
+        rim_rgb = mix(accent.rgb * 0.52, mix(accent.rgb, platinum, 0.64), clamp(glint + pulse * 0.45, 0.0, 1.0));
+        rim_alpha = clamp((0.26 + 0.68 * glint + 0.34 * pulse) * accent.a, 0.0, 1.0);
     } else {
-        // Light Mode: debossed brushed gunmetal (#2A2E35) paired with crisp #FFFFFF opposite catch-light.
-        let catch_light = vec3<f32>(1.0, 1.0, 1.0);
-        let shadow_side = clamp(0.40 + 0.60 * max(-ndotl, 0.0), 0.0, 1.0);
-        let bright_side = clamp(spec_primary * 0.85 + corner_glint * 0.35, 0.0, 1.0);
-        rim_rgb = mix(accent.rgb, catch_light, bright_side * 0.85);
-        rim_alpha = clamp((0.26 * shadow_side + 0.58 * bright_side + 0.25 * pulse) * max(accent.a, 0.55), 0.0, 0.92);
+        // Light Mode: continuous brushed gunmetal/brass rim with warm directional sheen (no vanishing edge).
+        let base_tone = accent.rgb * 0.78;
+        let highlight_tone = mix(accent.rgb, vec3<f32>(0.92, 0.91, 0.88), 0.32);
+        let sheen = clamp((spec_primary * 0.75 + corner_glint * 0.35) * intensity, 0.0, 1.0);
+        rim_rgb = mix(base_tone, highlight_tone, clamp(sheen + pulse * 0.35, 0.0, 1.0));
+        rim_alpha = clamp((0.28 + 0.44 * sheen + 0.24 * pulse) * max(accent.a, 0.62), 0.20, 0.84);
     }
 
     let a = rim * rim_alpha;
-    // Composite premultiplied silver bezel strictly over the border pixels; interior stays razor-sharp.
     let out_rgb = base.rgb * (1.0 - a) + rim_rgb * a;
     let out_a = max(base.a, a);
     return vec4<f32>(out_rgb, out_a);
@@ -94,27 +94,23 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
 
 static BEZEL_SHADER_SPEC: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(SILVER_ETCH_WGSL));
 
-/// Applies the Silver Etch (dark) or Engraved Gunmetal (light) bezel to any card, pill, or chip.
-///
-/// Combines:
-/// 1. A custom WGSL SDF fragment shader (`El::shader`) driven by the live specular light vector
-///    (responding smoothly to scroll velocity and pointer/touch position at 120 Hz with zero rebuilds).
-/// 2. A matching `El::border_linear_gradient` hairline so CPU/fallback renders stay crisp too.
-pub fn etched_bezel(
+/// **Tier 1 (Hero):** Full WGSL SDF bezel with live directional specular highlight and live pulse.
+/// Use strictly once per screen (e.g. Spend Hero, Friends Total, active bottom sheet).
+pub fn hero_bezel(
     element: El,
     palette: SilverPalette,
     accent: BezelAccent,
     radius: f32,
-    thickness: f32,
     light_dir: &Live<[f32; 2]>,
-    pulse: f32,
+    pulse: &Live<f32>,
 ) -> El {
     let (hi, lo, accent_color) = palette.bezel_stops(accent);
+    let thickness = 1.5;
     let intensity = match accent {
-        BezelAccent::SilverBright | BezelAccent::Gold | BezelAccent::Verdigris => 1.25,
-        BezelAccent::Silver => 1.0,
-        BezelAccent::Danger => 1.15,
-        BezelAccent::Subtle => 0.68,
+        BezelAccent::SilverBright | BezelAccent::Gold | BezelAccent::Verdigris => 1.4,
+        BezelAccent::Amber | BezelAccent::Danger => 1.25,
+        BezelAccent::Silver => 1.15,
+        BezelAccent::Subtle => 0.75,
     };
 
     let dir_now = light_dir.get();
@@ -123,7 +119,7 @@ pub fn etched_bezel(
         (0.0, hi),
         (0.45, lo),
         (0.85, lo),
-        (1.0, hi.alpha((hi.a * 0.7).clamp(0.15, 0.95))),
+        (1.0, hi.alpha((hi.a * 0.72).clamp(0.18, 0.92))),
     ];
 
     let uniforms = ShaderUniforms::new()
@@ -132,20 +128,24 @@ pub fn etched_bezel(
         .f32(if palette.mode == ThemeMode::Light { 1.0 } else { 0.0 })
         .f32(intensity)
         .color(accent_color)
-        .live_vec2(light_dir.smooth(Spring::new(0.28, 0.85)))
-        .f32(pulse);
+        .live_vec2(light_dir.smooth(motion::SOFT))
+        .live_f32(pulse.smooth(motion::UI));
 
     let shader = ElementShader::new(&*BEZEL_SHADER_SPEC).uniforms(uniforms);
 
-    element
+    let mut out = element
         .radius(radius)
         .border_linear_gradient(thickness, angle, stops)
-        .shader(shader)
+        .shader(shader);
+    if let Some(shadow) = palette.card_shadow() {
+        out = out.box_shadow(shadow);
+    }
+    out
 }
 
-/// Lightweight metallic pill / chip hairline (uses Rune's native linear-gradient SDF border
-/// without allocating an offscreen shader isolation texture for every tiny token chip).
-pub fn etched_chip(
+/// **Tier 2 (Edge):** Lightweight metallic hairline gradient for primary CTA rim, active nav
+/// indicator, or selected accents. No offscreen shader pass.
+pub fn edge_bezel(
     element: El,
     palette: SilverPalette,
     accent: BezelAccent,
@@ -154,8 +154,21 @@ pub fn etched_chip(
     light_angle: f32,
 ) -> El {
     let (hi, lo, _) = palette.bezel_stops(accent);
-    let stops = [(0.0, hi), (0.52, lo), (1.0, hi.alpha(hi.a * 0.72))];
+    let stops = [(0.0, hi), (0.52, lo), (1.0, hi.alpha((hi.a * 0.72).clamp(0.16, 0.90)))];
     element
         .radius(radius)
         .border_linear_gradient(thickness, light_angle, stops)
+}
+
+/// **Tier 3 (Flat):** Layered elevation surface (`surface_1`) with minimal 1px hairline and
+/// subtle shadow in Light Mode. Replaces outline-everywhere cards across lists and settings.
+pub fn flat_surface(element: El, palette: SilverPalette) -> El {
+    let mut out = element
+        .fill(palette.surface_1)
+        .radius(radii::CARD)
+        .border(1.0, palette.border_subtle);
+    if let Some(shadow) = palette.card_shadow() {
+        out = out.box_shadow(shadow);
+    }
+    out
 }
