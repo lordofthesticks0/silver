@@ -27,6 +27,8 @@ pub struct AndroidHostStatus {
     pub oem_checklist: Vec<String>,
     pub adb_fallback_cmd: String,
     pub installed_apps: Vec<InstalledAppInfo>,
+    #[serde(default)]
+    pub tilt_available: bool,
 }
 
 impl Default for AndroidHostStatus {
@@ -61,6 +63,7 @@ impl Default for AndroidHostStatus {
                 silver_core::APP_PACKAGE_ID
             ),
             installed_apps: Vec::new(),
+            tilt_available: false,
         }
     }
 }
@@ -124,3 +127,22 @@ pub fn send_android_command(data_dir: &Path, action: &str, payload: serde_json::
         let _ = std::fs::rename(&tmp, &dst);
     }
 }
+
+/// Reads the latest device gravity/tilt light vector published by `SilverActivity` on Android.
+/// Returns `Some([x, y])` normalized direction if fresh data is present.
+pub fn read_tilt_vector(data_dir: &Path) -> Option<[f32; 2]> {
+    let path = data_dir.join("silver_tilt.json");
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let x = val.get("x")?.as_f64()? as f32;
+    let y = val.get("y")?.as_f64()? as f32;
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let len = (x * x + y * y).sqrt();
+    if len < 0.05 {
+        return None;
+    }
+    Some([x / len, y / len])
+}
+

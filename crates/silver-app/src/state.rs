@@ -20,9 +20,12 @@ use silver_core::tutorial::{
 };
 
 use crate::android_bridge::{
-    default_db_path, read_host_status, resolve_data_dir, send_android_command, AndroidHostStatus,
+    default_db_path, read_host_status, read_tilt_vector, resolve_data_dir, send_android_command,
+    AndroidHostStatus,
 };
 use crate::theme::{BezelAccent, ThemeMode};
+
+pub const REST_LIGHT_ANGLE: f32 = -2.15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -30,6 +33,63 @@ pub enum Tab {
     Inbox,
     Friends,
     Settings,
+}
+
+impl Tab {
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Spend => 0,
+            Self::Inbox => 1,
+            Self::Friends => 2,
+            Self::Settings => 3,
+        }
+    }
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Spend => "Silver",
+            Self::Inbox => "Inbox",
+            Self::Friends => "Friends",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpendPeriod {
+    Week,
+    Month,
+    Year,
+}
+
+impl SpendPeriod {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Week => "Week",
+            Self::Month => "Month",
+            Self::Year => "Year",
+        }
+    }
+
+    pub const fn hero_title(self) -> &'static str {
+        match self {
+            Self::Week => "SPENT THIS WEEK",
+            Self::Month => "SPENT THIS MONTH",
+            Self::Year => "SPENT THIS YEAR",
+        }
+    }
+
+    pub fn duration_ms(self) -> i64 {
+        match self {
+            Self::Week => 7 * 86_400_000,
+            Self::Month => 30 * 86_400_000,
+            Self::Year => 365 * 86_400_000,
+        }
+    }
+
+    pub fn since_ms(self, now_ms: i64) -> i64 {
+        now_ms - self.duration_ms()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +139,8 @@ pub struct RuleBuilderState {
     pub visual_spec: VisualSpec,
     pub selected_token: Option<usize>,
     pub merge_range_start: Option<usize>,
+    pub config_expanded: bool,
+    pub show_compiled_regex: bool,
     pub advanced_mode: bool,
     pub advanced_regex: TextEdit,
     pub compiled_regex: String,
@@ -137,12 +199,25 @@ pub struct AppState {
     // Theme & live shader state
     pub theme: ThemeMode,
     pub light_dir: Live<[f32; 2]>,
+    pub hero_pulse: Live<f32>,
+    pub friends_pulse: Live<f32>,
+    pub hero_pulse_remaining: f32,
+    pub friends_pulse_remaining: f32,
     pub last_scroll_y: f32,
+    pub scroll_light_offset: f32,
+    pub tilt_light_enabled: bool,
+    pub last_tilt_poll: f64,
+    pub last_poll_now: f64,
     pub verdigris_pulse_friend_id: Option<i64>,
     pub verdigris_pulse_active: bool,
 
     // Navigation & filters
     pub tab: Tab,
+    pub tab_transition_dir: f32,
+    pub header_compact: bool,
+    pub spend_period: SpendPeriod,
+    pub show_spend_explainer: bool,
+    pub sheet_drag_y: f32,
     pub inbox_filter: InboxFilter,
     pub inbox_app_filter: Option<String>,
     pub friends_segment: FriendsSegment,
@@ -176,12 +251,14 @@ pub struct AppState {
     pub categories: Vec<Category>,
     pub transactions: Vec<TransactionView>,
     pub summary: LedgerSummary,
+    pub prev_period_net_spend_minor: i64,
     pub friend_balances: Vec<FriendBalanceSummary>,
     pub expanded_friend_splits: Vec<BillSplitView>,
     pub last_csv_export_preview: Option<String>,
 
     // Status toast banner
     pub toast: Option<(String, BezelAccent)>,
+    pub toast_remaining_secs: f32,
 }
 
 impl AppState {
@@ -222,6 +299,12 @@ impl AppState {
             .flatten()
             .as_deref()
             == Some("1");
+        let tilt_light_enabled = db
+            .get_setting("tilt_light_enabled")
+            .ok()
+            .flatten()
+            .as_deref()
+            != Some("0");
         let active_currency = db
             .get_setting("default_currency")
             .ok()
@@ -234,11 +317,24 @@ impl AppState {
             db_path,
             db,
             theme,
-            light_dir: Live::new([-0.55, -0.83]),
+            light_dir: Live::new([REST_LIGHT_ANGLE.cos(), REST_LIGHT_ANGLE.sin()]),
+            hero_pulse: Live::new(0.0),
+            friends_pulse: Live::new(0.0),
+            hero_pulse_remaining: 0.0,
+            friends_pulse_remaining: 0.0,
             last_scroll_y: 0.0,
+            scroll_light_offset: 0.0,
+            tilt_light_enabled,
+            last_tilt_poll: 0.0,
+            last_poll_now: 0.0,
             verdigris_pulse_friend_id: None,
             verdigris_pulse_active: false,
             tab: Tab::Spend,
+            tab_transition_dir: 1.0,
+            header_compact: false,
+            spend_period: SpendPeriod::Month,
+            show_spend_explainer: false,
+            sheet_drag_y: 0.0,
             inbox_filter: InboxFilter::Actionable,
             inbox_app_filter: None,
             friends_segment: FriendsSegment::OwesYou,
@@ -277,26 +373,49 @@ impl AppState {
                 transfer_minor: 0,
                 by_category: Vec::new(),
             },
+            prev_period_net_spend_minor: 0,
             friend_balances: Vec::new(),
             expanded_friend_splits: Vec::new(),
             last_csv_export_preview: None,
             toast: None,
+            toast_remaining_secs: 0.0,
         };
         state.refresh_all();
         state
     }
 
     pub fn refresh_all(&mut self) {
+        let prev_net = self.summary.net_personal_expense_minor;
+        let prev_owed = self.summary.total_owed_to_you_minor;
+
         self.host_status = read_host_status(&self.data_dir);
         self.watched_apps = self.db.list_watched_apps().unwrap_or_default();
         self.notifications = self.db.list_raw_notifications(None, None).unwrap_or_default();
         self.rules = self.db.list_rules(None).unwrap_or_default();
         self.categories = self.db.list_categories().unwrap_or_default();
         self.transactions = self.db.list_transactions_enriched().unwrap_or_default();
+
+        let now_ms = Utc::now().timestamp_millis();
+        let since_ms = self.spend_period.since_ms(now_ms);
         self.summary = self
             .db
-            .ledger_summary(&self.active_currency, None)
+            .ledger_summary(&self.active_currency, Some(since_ms))
             .unwrap_or_else(|_| self.summary.clone());
+
+        // Compute previous period's net spend for the hero delta chip
+        let prev_start = since_ms - self.spend_period.duration_ms();
+        self.prev_period_net_spend_minor = self
+            .transactions
+            .iter()
+            .filter(|tv| {
+                tv.transaction.direction == Direction::Expense
+                    && tv.transaction.currency.eq_ignore_ascii_case(&self.active_currency)
+                    && tv.transaction.occurred_at >= prev_start
+                    && tv.transaction.occurred_at < since_ms
+            })
+            .map(|tv| tv.net_amount_minor)
+            .sum();
+
         self.friend_balances = self
             .db
             .list_friend_balances(&self.active_currency)
@@ -309,24 +428,174 @@ impl AppState {
         } else {
             self.expanded_friend_splits.clear();
         }
+
+        // Trigger a subtle metallic pulse on Hero bezel when totals actually change
+        if prev_net != 0 && prev_net != self.summary.net_personal_expense_minor {
+            self.trigger_hero_pulse();
+        }
+        if prev_owed != 0 && prev_owed != self.summary.total_owed_to_you_minor {
+            self.trigger_friends_pulse();
+        }
+    }
+
+    pub fn trigger_hero_pulse(&mut self) {
+        self.hero_pulse.set(1.0);
+        self.hero_pulse_remaining = 0.60;
+    }
+
+    pub fn trigger_friends_pulse(&mut self) {
+        self.friends_pulse.set(1.0);
+        self.friends_pulse_remaining = 0.60;
+    }
+
+    pub fn switch_tab(&mut self, next: Tab, tx: &mut rune::Tx) {
+        if self.tab == next {
+            return;
+        }
+        self.tab_transition_dir = if next.index() > self.tab.index() { 1.0 } else { -1.0 };
+        self.tab = next;
+        self.header_compact = false;
+        self.last_scroll_y = 0.0;
+        self.toast = None;
+        self.toast_remaining_secs = 0.0;
+        tx.haptic(rune::Haptic::Selection);
+    }
+
+    pub fn set_spend_period(&mut self, period: SpendPeriod, tx: &mut rune::Tx) {
+        if self.spend_period == period {
+            return;
+        }
+        self.spend_period = period;
+        tx.haptic(rune::Haptic::Selection);
+        self.refresh_all();
+        self.trigger_hero_pulse();
+    }
+
+    pub fn toggle_tilt_light(&mut self, tx: &mut rune::Tx) {
+        self.tilt_light_enabled = !self.tilt_light_enabled;
+        let _ = self.db.set_setting(
+            "tilt_light_enabled",
+            if self.tilt_light_enabled { "1" } else { "0" },
+        );
+        send_android_command(
+            &self.data_dir,
+            "set_tilt_enabled",
+            serde_json::json!({ "enabled": self.tilt_light_enabled }),
+        );
+        if !self.tilt_light_enabled {
+            self.light_dir
+                .set([REST_LIGHT_ANGLE.cos(), REST_LIGHT_ANGLE.sin()]);
+        }
+        tx.haptic(rune::Haptic::Selection);
     }
 
     pub fn set_toast(&mut self, msg: impl Into<String>, accent: BezelAccent) {
         self.toast = Some((msg.into(), accent));
+        self.toast_remaining_secs = 3.0;
+    }
+
+    pub fn dismiss_toast(&mut self) {
+        self.toast = None;
+        self.toast_remaining_secs = 0.0;
     }
 
     pub fn update_light_from_scroll(&mut self, scroll_y: f32) {
-        let dy = (scroll_y - self.last_scroll_y).clamp(-60.0, 60.0);
+        let dy = (scroll_y - self.last_scroll_y).clamp(-48.0, 48.0);
         self.last_scroll_y = scroll_y;
-        let angle = -1.15 + (scroll_y * 0.0035).sin() * 0.55 + dy * 0.012;
-        self.light_dir.set([angle.cos(), angle.sin()]);
+        // Only drive specular light from scroll velocity when device tilt isn't active
+        if !(self.tilt_light_enabled && self.host_status.tilt_available) {
+            self.scroll_light_offset = (self.scroll_light_offset + dy * 0.018).clamp(-0.95, 0.95);
+            let angle = REST_LIGHT_ANGLE + self.scroll_light_offset;
+            self.light_dir.set([angle.cos(), angle.sin()]);
+        }
     }
 
     pub fn update_light_from_pointer(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        if self.tilt_light_enabled && self.host_status.tilt_available {
+            return;
+        }
         let nx = ((x / w.max(1.0)) * 2.0 - 1.0).clamp(-1.0, 1.0);
         let ny = ((y / h.max(1.0)) * 2.0 - 1.0).clamp(-1.0, 1.0);
-        let len = (nx * nx + ny * ny).sqrt().max(0.2);
+        let len = (nx * nx + ny * ny).sqrt().max(0.25);
         self.light_dir.set([nx / len, ny / len]);
+    }
+
+    /// Periodic poll invoked by Rune's `AppSpec::poll`.
+    /// Drives tilt sensor sampling, scroll-velocity light decay, bezel pulse decay, and toast auto-dismiss.
+    pub fn poll_frame(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let dt = if self.last_poll_now > 0.0 && now > self.last_poll_now {
+            ((now - self.last_poll_now) as f32).min(0.1)
+        } else {
+            1.0 / 60.0
+        };
+        self.last_poll_now = now;
+
+        let mut needs_rebuild = false;
+        let mut live_updated = false;
+
+        // 1. Device tilt sensor sampling (Android gravity/accelerometer when enabled & available)
+        if self.tilt_light_enabled
+            && self.host_status.tilt_available
+            && (now - self.last_tilt_poll) >= 0.033
+        {
+            self.last_tilt_poll = now;
+            if let Some(vec) = read_tilt_vector(&self.data_dir) {
+                self.light_dir.set(vec);
+                live_updated = true;
+            }
+            tx.wake_after(std::time::Duration::from_millis(33));
+        } else if self.scroll_light_offset.abs() > 0.004 {
+            // 2. Smooth exponential decay of scroll-velocity sheen back to rest angle
+            self.scroll_light_offset *= (-dt * 4.2).exp();
+            if self.scroll_light_offset.abs() <= 0.004 {
+                self.scroll_light_offset = 0.0;
+            }
+            let angle = REST_LIGHT_ANGLE + self.scroll_light_offset;
+            self.light_dir.set([angle.cos(), angle.sin()]);
+            live_updated = true;
+            tx.wake_after(std::time::Duration::from_millis(16));
+        }
+
+        // 3. Live hero bezel pulse decay (0 -> 1 -> 0 over 600ms)
+        if self.hero_pulse_remaining > 0.0 {
+            self.hero_pulse_remaining = (self.hero_pulse_remaining - dt).max(0.0);
+            if self.hero_pulse_remaining <= 0.0 {
+                self.hero_pulse.set(0.0);
+            } else {
+                let frac = self.hero_pulse_remaining / 0.60;
+                self.hero_pulse.set((frac * std::f32::consts::PI).sin().clamp(0.0, 1.0));
+                tx.wake_after(std::time::Duration::from_millis(16));
+            }
+            live_updated = true;
+        }
+        if self.friends_pulse_remaining > 0.0 {
+            self.friends_pulse_remaining = (self.friends_pulse_remaining - dt).max(0.0);
+            if self.friends_pulse_remaining <= 0.0 {
+                self.friends_pulse.set(0.0);
+            } else {
+                let frac = self.friends_pulse_remaining / 0.60;
+                self.friends_pulse.set((frac * std::f32::consts::PI).sin().clamp(0.0, 1.0));
+                tx.wake_after(std::time::Duration::from_millis(16));
+            }
+            live_updated = true;
+        }
+
+        // 4. Toast 3-second auto-dismiss
+        if self.toast.is_some() && self.toast_remaining_secs > 0.0 {
+            self.toast_remaining_secs -= dt;
+            if self.toast_remaining_secs <= 0.0 {
+                self.toast = None;
+                self.toast_remaining_secs = 0.0;
+                needs_rebuild = true;
+            } else {
+                tx.wake_after(std::time::Duration::from_millis(100));
+            }
+        }
+
+        if live_updated && !needs_rebuild {
+            tx.live_only();
+        }
+        needs_rebuild
     }
 
     pub fn toggle_theme(&mut self) {
@@ -335,6 +604,16 @@ impl AppState {
             ThemeMode::Light => ThemeMode::Dark,
         };
         let _ = self.db.set_setting("theme_mode", self.theme.as_str());
+    }
+
+    pub fn set_theme(&mut self, mode: ThemeMode, tx: &mut rune::Tx) {
+        if self.theme == mode {
+            return;
+        }
+        self.theme = mode;
+        let _ = self.db.set_setting("theme_mode", self.theme.as_str());
+        tx.color_motion(crate::motion::UI);
+        tx.haptic(rune::Haptic::Selection);
     }
 
     pub fn app_display_name(&self, package_id: &str) -> String {
@@ -407,6 +686,8 @@ impl AppState {
             visual_spec: spec,
             selected_token: None,
             merge_range_start: None,
+            config_expanded: false,
+            show_compiled_regex: false,
             advanced_mode: false,
             advanced_regex: TextEdit::new(""),
             compiled_regex: String::new(),
@@ -460,6 +741,8 @@ impl AppState {
             visual_spec: spec,
             selected_token: None,
             merge_range_start: None,
+            config_expanded: false,
+            show_compiled_regex: false,
             advanced_mode: false,
             advanced_regex: TextEdit::new(""),
             compiled_regex: String::new(),
@@ -492,6 +775,8 @@ impl AppState {
             visual_spec: spec,
             selected_token: None,
             merge_range_start: None,
+            config_expanded: false,
+            show_compiled_regex: false,
             advanced_mode: false,
             advanced_regex: TextEdit::new(rule.compiled_regex.clone()),
             compiled_regex: rule.compiled_regex.clone(),
@@ -782,7 +1067,7 @@ impl AppState {
             return;
         };
         if tx.transaction.direction != Direction::Expense {
-            self.set_toast("Only expense transactions can be split", BezelAccent::Gold);
+            self.set_toast("Only expense transactions can be split", BezelAccent::Amber);
             return;
         }
         let mut selected = BTreeSet::new();
@@ -1077,7 +1362,7 @@ impl AppState {
         } else if stats.ignored > 0 {
             self.set_toast("Captured & matched Ignore rule", BezelAccent::Silver);
         } else {
-            self.set_toast("Captured into Inbox — tap to build a rule", BezelAccent::Gold);
+            self.set_toast("Captured into Inbox — tap to build a rule", BezelAccent::Amber);
         }
     }
 

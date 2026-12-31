@@ -2,13 +2,19 @@ package io.github.lordofthesticks0.silver
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import dev.rune.RuneActivity
@@ -16,15 +22,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Primary UI-process Activity subclassing [dev.rune.RuneActivity].
  *
  * Bridges Android platform capabilities (Notification Access check, Android 13+
  * Restricted Settings App Info launcher, `:listener` [android.app.ApplicationExitInfo]
- * kill detection, installed app listing, and opt-in silent foreground keep-alive)
- * to the Rust UI via atomic JSON files inside `filesDir` so the Rust codebase stays
- * `#![forbid(unsafe_code)]` with zero fragile JNI boilerplate.
+ * kill detection, installed app listing, opt-in silent foreground keep-alive, and
+ * gravity/tilt specular lighting) to the Rust UI via atomic JSON files inside `filesDir`
+ * so the Rust codebase stays `#![forbid(unsafe_code)]` with zero fragile JNI boilerplate.
  */
 class SilverActivity : RuneActivity() {
 
@@ -35,6 +43,46 @@ class SilverActivity : RuneActivity() {
     private var commandPollingActive = false
     private var lastHandledCommandId: Long = -1L
 
+    private var sensorManager: SensorManager? = null
+    private var tiltSensor: Sensor? = null
+    private var tiltEnabled: Boolean = true
+    private var tiltRegistered: Boolean = false
+    private var smoothTiltX: Float = -0.55f
+    private var smoothTiltY: Float = -0.83f
+    private var lastPublishedTiltX: Float = 0f
+    private var lastPublishedTiltY: Float = 0f
+    private var lastTiltWriteMs: Long = 0L
+
+    private val tiltListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!tiltEnabled || event.values.size < 2) return
+            // Map phone gravity tilt onto a 2D metallic bezel specular light direction.
+            val rawX = (-event.values[0] / 6.5f).coerceIn(-1f, 1f)
+            val rawY = ((event.values[1] - 4.5f) / 6.5f).coerceIn(-1f, 1f)
+            smoothTiltX += (rawX - smoothTiltX) * 0.22f
+            smoothTiltY += (rawY - smoothTiltY) * 0.22f
+
+            val now = SystemClock.uptimeMillis()
+            if (now - lastTiltWriteMs < TILT_WRITE_INTERVAL_MS) return
+            val dx = abs(smoothTiltX - lastPublishedTiltX)
+            val dy = abs(smoothTiltY - lastPublishedTiltY)
+            if (dx < 0.025f && dy < 0.025f) return
+
+            lastTiltWriteMs = now
+            lastPublishedTiltX = smoothTiltX
+            lastPublishedTiltY = smoothTiltY
+            val len = hypot(smoothTiltX, smoothTiltY).coerceAtLeast(0.15f)
+            val nx = smoothTiltX / len
+            val ny = smoothTiltY / len
+
+            ioExecutor.execute {
+                writeTiltVector(nx, ny)
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private val commandPollRunnable = object : Runnable {
         override fun run() {
             if (!commandPollingActive) return
@@ -44,6 +92,15 @@ class SilverActivity : RuneActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        tiltSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        tiltEnabled = runCatching {
+            SilverDbHelper(applicationContext).useDb {
+                it.getSetting(KEY_TILT_LIGHT) != "0"
+            }
+        }.getOrDefault(true)
+
         // Ensure SQLite schema exists and publish initial Android status snapshot
         // before Rune renders its first frame.
         publishAndroidStatusSync(includeInstalledApps = false)
@@ -57,19 +114,47 @@ class SilverActivity : RuneActivity() {
         commandPollingActive = true
         mainHandler.removeCallbacks(commandPollRunnable)
         mainHandler.post(commandPollRunnable)
+        syncTiltRegistration(active = true)
     }
 
     override fun onPause() {
+        syncTiltRegistration(active = false)
         commandPollingActive = false
         mainHandler.removeCallbacks(commandPollRunnable)
         super.onPause()
     }
 
     override fun onDestroy() {
+        syncTiltRegistration(active = false)
         commandPollingActive = false
         mainHandler.removeCallbacks(commandPollRunnable)
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun syncTiltRegistration(active: Boolean) {
+        val mgr = sensorManager ?: return
+        val sensor = tiltSensor ?: return
+        val shouldRun = active && tiltEnabled
+        if (shouldRun && !tiltRegistered) {
+            tiltRegistered = mgr.registerListener(tiltListener, sensor, SensorManager.SENSOR_DELAY_UI)
+        } else if (!shouldRun && tiltRegistered) {
+            mgr.unregisterListener(tiltListener)
+            tiltRegistered = false
+        }
+    }
+
+    private fun writeTiltVector(x: Float, y: Float) {
+        runCatching {
+            val payload = """{"x":$x,"y":$y}"""
+            val tmp = File(filesDir, "$TILT_FILENAME.tmp")
+            val dst = File(filesDir, TILT_FILENAME)
+            tmp.writeText(payload)
+            if (!tmp.renameTo(dst)) {
+                dst.writeText(payload)
+                tmp.delete()
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -102,6 +187,10 @@ class SilverActivity : RuneActivity() {
             "open_notification_settings" -> openNotificationAccessSettings()
             "open_app_info" -> openAppInfoSettings()
             "set_keep_alive" -> setKeepAlive(obj.optBoolean("enabled", false))
+            "set_tilt_enabled" -> {
+                tiltEnabled = obj.optBoolean("enabled", true)
+                syncTiltRegistration(active = commandPollingActive)
+            }
             "dismiss_kill_banner" -> dismissKillBanner(obj.optLong("timestamp_ms", 0L))
             "refresh_status" -> publishAndroidStatusAsync(includeInstalledApps = true)
             else -> Log.w(TAG, "Ignoring unknown Silver bridge command: $action")
@@ -230,6 +319,7 @@ class SilverActivity : RuneActivity() {
                     "adb_fallback_cmd",
                     "adb shell cmd notification allow_listener $packageName/.SilverNotificationListener",
                 )
+                put("tilt_available", tiltSensor != null)
             }
 
             val appsArray = if (includeInstalledApps) {
@@ -302,7 +392,10 @@ class SilverActivity : RuneActivity() {
         private const val TAG = "SilverActivity"
         private const val STATUS_FILENAME = "silver_status.json"
         private const val CMD_FILENAME = "silver_cmd.json"
+        private const val TILT_FILENAME = "silver_tilt.json"
+        private const val KEY_TILT_LIGHT = "tilt_light_enabled"
         private const val CMD_POLL_INTERVAL_MS = 250L
+        private const val TILT_WRITE_INTERVAL_MS = 33L
         private const val REQ_POST_NOTIFICATIONS = 4702
     }
 }
