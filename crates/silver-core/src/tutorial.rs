@@ -29,7 +29,7 @@ pub fn tutorial_mock_notifications() -> [TutorialMockNotification; 3] {
         },
         TutorialMockNotification {
             id: "promo",
-            label: "Promo alert",
+            label: "Promo ad",
             is_real_payment: false,
             title: "GoPay Promo",
             body: "Promo Cashback Rp. 50.000! Klaim sekarang di aplikasi.",
@@ -64,19 +64,19 @@ impl TutorialStep {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::MarkAmount => "Step 1 of 3 — Tap the Amount",
-            Self::AddAnchors => "Step 2 of 3 — Add Anchors",
-            Self::MergeTokens => "Step 3 of 3 — Merge Adjacent Tokens",
-            Self::Complete => "You're ready to build rules",
+            Self::MarkAmount => "Tap the price",
+            Self::AddAnchors => "Pick the clue words",
+            Self::MergeTokens => "Glue pieces together (optional)",
+            Self::Complete => "You got it!",
         }
     }
 
     pub fn instruction(self) -> &'static str {
         match self {
-            Self::MarkAmount => "Tap 35.000 to mark it as the Amount. Notice how all 3 notifications match at first — including the promo and failed alert.",
-            Self::AddAnchors => "Now tap Pembayaran and berhasil as Anchors. Watch the promo and failed payment drop out immediately in real time.",
-            Self::MergeTokens => "Optional tip: tap Rp then Merge Next to join Rp + . into one Rp. token (you can unmerge anytime), or tap Finish.",
-            Self::Complete => "Your rule matches only the real payment and ignores promos & failures. Ready for your Inbox!",
+            Self::MarkAmount => "Tap 35.000 to show Silver where the price is.",
+            Self::AddAnchors => "Uh oh — Silver caught the ad and failed payment too! Tap Pembayaran and berhasil so Silver knows which ones are real.",
+            Self::MergeTokens => "Need to stick two split pieces like Rp and . together? Tap Rp, then Join Right. Or just tap Finish!",
+            Self::Complete => "Silver now catches only the real payment and skips ads and failed messages.",
         }
     }
 }

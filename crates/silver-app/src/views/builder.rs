@@ -21,11 +21,11 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     };
 
     let header_title = if b.tutorial_mode {
-        "Interactive Tutorial"
+        "How It Works"
     } else if b.editing_rule_id.is_some() {
         "Edit Rule"
     } else {
-        "Rule Builder"
+        "Teach Silver"
     };
 
     let top_bar = row()
@@ -230,6 +230,13 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 (p.surface_1, p.text_secondary)
             };
 
+            let role_label = match role {
+                TokenRole::Amount => "Price",
+                TokenRole::Anchor => "Clue word",
+                TokenRole::Currency => "Currency",
+                TokenRole::Ignore => "Skip",
+            };
+
             role_row = role_row.child(
                 el().key(format!("role-set-{role:?}"))
                     .grow(1.0)
@@ -244,14 +251,14 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         tx.haptic(Haptic::Selection);
                         st.builder_set_selected_role(role);
                     })
-                    .child(text(role.label()).font(fonts::MICRO).color(fg)),
+                    .child(text(role_label).font(fonts::MICRO).color(fg)),
             );
         }
 
         let mut merge_row = row().w_full().gap(6.0).flex_wrap();
         if sel_idx > 0 {
             merge_row = merge_row.child(
-                tonal_button("token-merge-prev", "← Merge Prev", p, None)
+                tonal_button("token-merge-prev", "← Join Left", p, None)
                     .h(28.0)
                     .px(10.0)
                     .on_press(|st: &mut AppState, tx: &mut Tx| {
@@ -262,7 +269,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         }
         if sel_idx + 1 < visual_tokens.len() {
             merge_row = merge_row.child(
-                tonal_button("token-merge-next", "Merge Next →", p, None)
+                tonal_button("token-merge-next", "Join Right →", p, None)
                     .h(28.0)
                     .px(10.0)
                     .on_press(|st: &mut AppState, tx: &mut Tx| {
@@ -275,9 +282,9 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             tonal_button(
                 "token-merge-range",
                 if b.merge_range_start.is_some() {
-                    "Tap end chip…"
+                    "Tap last word…"
                 } else {
-                    "Range"
+                    "Join Many"
                 },
                 p,
                 if b.merge_range_start.is_some() {
@@ -292,7 +299,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         );
         if sel_tok.is_merged {
             merge_row = merge_row.child(
-                tonal_button("token-unmerge", "Unmerge", p, Some(BezelAccent::Danger))
+                tonal_button("token-unmerge", "Split Apart", p, Some(BezelAccent::Danger))
                     .h(28.0)
                     .px(10.0)
                     .on_press(|st: &mut AppState| st.builder_unmerge_selected()),
@@ -314,12 +321,12 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         .justify_between()
                         .center_y()
                         .child(
-                            text(format!("Token “{}”", sel_tok.text))
+                            text(format!("Picked “{}”", sel_tok.text))
                                 .font(fonts::CAPTION)
                                 .color(p.text_primary),
                         )
                         .child(
-                            text("Role & merge")
+                            text("What is this?")
                                 .font(fonts::MICRO)
                                 .color(p.text_muted),
                         ),
@@ -331,16 +338,16 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         None
     };
 
-    // Role color legend (replaces cryptic ANC/AMT abbreviations)
+    // Plain-English color legend
     let legend = row()
         .w_full()
         .gap(12.0)
         .center_y()
-        .child(legend_dot("Amount", p.gold, p))
-        .child(legend_dot("Anchor", p.text_primary, p))
+        .child(legend_dot("Price", p.gold, p))
+        .child(legend_dot("Clue word", p.text_primary, p))
         .child(legend_dot("Currency", p.verdigris, p));
 
-    // Filled, stroke-free token chips
+    // Filled, stroke-free word chips
     let mut chip_wrap = row().w_full().gap(7.0).flex_wrap();
     for tok in &visual_tokens {
         let idx = tok.visual_index;
@@ -349,8 +356,8 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         let is_tutorial_target = b.tutorial_mode && is_tutorial_hint_token(b.tutorial_step, &tok.text, tok.role);
 
         let (chip_bg, chip_fg, role_caption) = match tok.role {
-            TokenRole::Amount => (p.gold_tint, p.gold, Some("Amount")),
-            TokenRole::Anchor => (p.silver_tint, p.text_primary, Some("Anchor")),
+            TokenRole::Amount => (p.gold_tint, p.gold, Some("Price")),
+            TokenRole::Anchor => (p.silver_tint, p.text_primary, Some("Clue")),
             TokenRole::Currency => (p.verdigris_tint, p.verdigris, Some("Currency")),
             TokenRole::Ignore => (Color::TRANSPARENT, p.text_muted, None),
         };
@@ -431,7 +438,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(section_label("TAP TOKENS TO MARK ROLES", p)),
+                .child(section_label("TAP WORDS IN THIS MESSAGE", p)),
         )
         .child(legend);
 
@@ -549,7 +556,9 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         body = body.child(flat_card(disclosure, p));
     }
 
-    if let Some(ref err) = b.compile_error {
+    if let Some(ref err) = b.compile_error
+        && !(b.tutorial_mode && b.tutorial_step == TutorialStep::MarkAmount)
+    {
         body = body.child(
             row()
                 .w_full()
@@ -585,7 +594,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             if b.tutorial_step == TutorialStep::Complete {
                 "Start Using Silver →"
             } else {
-                "Finish Tutorial"
+                "Finish"
             },
             p,
             light_angle,
@@ -597,7 +606,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     } else {
         primary_cta_button(
             "builder-save-rule",
-            "Save Rule & Re-parse App",
+            "Save & Update Past Alerts",
             p,
             light_angle,
         )
@@ -727,15 +736,15 @@ fn tutorial_live_preview(s: &AppState, p: SilverPalette) -> El {
         let (ic, status, status_col) = if good_match {
             let amt = preview
                 .amount_minor
-                .map(|m| format!("Matched · {}", format_amount_minor(m, "IDR")))
-                .unwrap_or_else(|| "Matched".into());
+                .map(|m| format!("Caught · {}", format_amount_minor(m, "IDR")))
+                .unwrap_or_else(|| "Caught".into());
             (&icons::CHECK, amt, p.verdigris)
         } else if false_positive {
-            (&icons::ALERT, "False positive — add anchors".into(), p.danger)
+            (&icons::ALERT, "Wrong catch!".into(), p.danger)
         } else if !mock.is_real_payment {
-            (&icons::CHECK, "Ignored".into(), p.text_muted)
+            (&icons::CHECK, "Skipped".into(), p.text_muted)
         } else {
-            (&icons::INFO, "Waiting".into(), p.text_secondary)
+            (&icons::INFO, "Not yet".into(), p.text_secondary)
         };
 
         let mut item = col()
@@ -780,7 +789,7 @@ fn tutorial_live_preview(s: &AppState, p: SilverPalette) -> El {
     col()
         .w_full()
         .gap(8.0)
-        .child(section_label("LIVE PREVIEW · 3 TEST ALERTS", p))
+        .child(section_label("SEE WHAT SILVER CATCHES", p))
         .child(flat_card(group, p))
 }
 
@@ -800,7 +809,7 @@ fn historical_live_preview(s: &AppState, p: SilverPalette) -> El {
         let hit = row_item.preview.matched;
         let (ic, badge, badge_col) = if hit {
             if b.rule_type == RuleType::Ignore {
-                (&icons::CHECK, "Will ignore".to_string(), p.text_secondary)
+                (&icons::CHECK, "Will skip".to_string(), p.text_secondary)
             } else if let Some(amt) = row_item.preview.amount_minor {
                 let cur = row_item
                     .preview
@@ -813,10 +822,10 @@ fn historical_live_preview(s: &AppState, p: SilverPalette) -> El {
                     p.verdigris,
                 )
             } else {
-                (&icons::ALERT, "Parse error".to_string(), p.danger)
+                (&icons::ALERT, "Can't read price".to_string(), p.danger)
             }
         } else {
-            (&icons::INFO, "Unmatched".to_string(), p.text_muted)
+            (&icons::INFO, "Skipped".to_string(), p.text_muted)
         };
 
         let mut item = col()
@@ -866,9 +875,9 @@ fn historical_live_preview(s: &AppState, p: SilverPalette) -> El {
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(section_label("LIVE HISTORICAL PREVIEW", p))
+                .child(section_label("PAST MESSAGES", p))
                 .child(
-                    text(format!("{matched_count} of {total} matched"))
+                    text(format!("{matched_count} of {total} caught"))
                         .font(fonts::MICRO)
                         .color(if matched_count > 0 {
                             p.verdigris

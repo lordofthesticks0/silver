@@ -335,9 +335,27 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         (Tab::Settings, "tab-settings", "Settings", &icons::NAV_SETTINGS, None, false),
     ];
 
-    let mut bar_row = row().w_full().h(64.0).px(12.0).py(6.0).gap(4.0).center_y();
+    let mut bg_row = row()
+        .key("bottom-nav-bg")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h(64.0)
+        .px(12.0)
+        .py(6.0)
+        .gap(4.0)
+        .center_y();
+    let mut fg_row = row()
+        .key("bottom-nav-fg")
+        .w_full()
+        .h(64.0)
+        .px(12.0)
+        .py(6.0)
+        .gap(4.0)
+        .center_y();
+
     for (tab, key, label, ic, count_badge, gold_dot) in tabs {
         let active = s.tab == tab;
+        let tab_idx = tab.index();
         let fg = if active {
             if tab == Tab::Friends && owed_minor > 0 {
                 p.gold
@@ -347,6 +365,32 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         } else {
             p.text_muted
         };
+
+        // Background slot holds the sliding matched-geometry pill so it ALWAYS paints behind all 4 tab icons
+        let mut bg_slot = el().key(format!("nav-slot-{tab_idx}")).grow(1.0).h(50.0);
+        if active {
+            let (accent, pill_fill) = if tab == Tab::Friends && owed_minor > 0 {
+                (BezelAccent::Gold, p.gold_tint)
+            } else {
+                (BezelAccent::Silver, p.silver_tint)
+            };
+            let indicator = edge_bezel(
+                el().key(format!("nav-pill-{tab_idx}"))
+                    .matched("nav-active-pill")
+                    .matched_in_place()
+                    .matched_motion(motion::SLIDE)
+                    .w_full()
+                    .h_full()
+                    .fill(pill_fill),
+                p,
+                accent,
+                radii::INNER,
+                1.0,
+                light_angle,
+            );
+            bg_slot = bg_slot.child(indicator);
+        }
+        bg_row = bg_row.child(bg_slot);
 
         let mut icon_slot = el().size(28.0, 22.0).center().child(icon(ic, 20.0).color(fg));
         if let Some(count) = count_badge {
@@ -369,7 +413,7 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             );
         }
 
-        let mut item = el()
+        let item = el()
             .key(key)
             .grow(1.0)
             .h(50.0)
@@ -378,41 +422,16 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             .press_motion(motion::press(), motion::press())
             .on_press(move |st: &mut AppState, tx: &mut Tx| {
                 st.switch_tab(tab, tx);
-            });
-
-        // Sliding matched-geometry indicator behind active tab
-        if active {
-            let accent = if tab == Tab::Friends && owed_minor > 0 {
-                BezelAccent::Gold
-            } else {
-                BezelAccent::Silver
-            };
-            let indicator = edge_bezel(
-                el().key("nav-active-pill")
-                    .matched("nav-active-pill")
-                    .matched_motion(motion::SLIDE)
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .fill(p.surface_3),
-                p,
-                accent,
-                radii::INNER,
-                1.0,
-                light_angle,
+            })
+            .child(
+                col()
+                    .center()
+                    .gap(3.0)
+                    .child(icon_slot)
+                    .child(text(label).font(fonts::TAB).color(fg)),
             );
-            item = item.child(indicator);
-        }
 
-        item = item.child(
-            col()
-                .center()
-                .gap(3.0)
-                .child(icon_slot)
-                .child(text(label).font(fonts::TAB).color(fg)),
-        );
-
-        bar_row = bar_row.child(item);
+        fg_row = fg_row.child(item);
     }
 
     el().key("bottom-nav")
@@ -420,7 +439,7 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .fill(p.nav_bg)
         .backdrop_blur(18.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], p.divider)
-        .child(bar_row)
+        .child(el().w_full().child(bg_row).child(fg_row))
 }
 
 fn toast_overlay(msg: &str, accent: BezelAccent, p: SilverPalette, top_offset: f32) -> El {
@@ -644,33 +663,31 @@ pub fn segmented_control<T: Copy + PartialEq + 'static>(
     on_select: fn(&mut AppState, T, &mut Tx),
 ) -> El {
     let thumb_id = format!("seg-thumb-{id}");
-    let mut track = row()
-        .key(format!("seg-track-{id}"))
+    let mut bg_row = row()
+        .key(format!("seg-bg-{id}"))
+        .absolute(0.0, 0.0)
         .w_full()
-        .h(38.0)
+        .h_full()
         .padding(3.0)
-        .gap(2.0)
-        .radius(radii::CONTROL + 2.0)
-        .fill(p.surface_2)
-        .border(1.0, p.border_subtle);
+        .gap(2.0);
+    let mut fg_row = row()
+        .key(format!("seg-fg-{id}"))
+        .w_full()
+        .h_full()
+        .padding(3.0)
+        .gap(2.0);
 
-    for (val, key, label) in options {
+    for (idx, (val, key, label)) in options.iter().enumerate() {
         let val = *val;
         let is_active = active == val;
-        let mut btn = el()
-            .key(*key)
-            .grow(1.0)
-            .h_full()
-            .center()
-            .radius(radii::CONTROL)
-            .on_press(move |st: &mut AppState, tx: &mut Tx| on_select(st, val, tx));
 
+        let mut bg_slot = el().key(format!("seg-slot-{id}-{idx}")).grow(1.0).h_full();
         if is_active {
-            btn = btn.child(
-                el().key(thumb_id.clone())
+            bg_slot = bg_slot.child(
+                el().key(format!("seg-pill-{id}-{idx}"))
                     .matched(thumb_id.clone())
+                    .matched_in_place()
                     .matched_motion(motion::SLIDE)
-                    .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()
                     .radius(radii::CONTROL)
@@ -678,20 +695,35 @@ pub fn segmented_control<T: Copy + PartialEq + 'static>(
                     .border(1.0, p.border_subtle),
             );
         }
+        bg_row = bg_row.child(bg_slot);
 
-        btn = btn.child(
-            text(label.clone())
-                .font(fonts::BUTTON)
-                .color(if is_active {
-                    p.text_primary
-                } else {
-                    p.text_secondary
-                }),
-        );
-        track = track.child(btn);
+        let btn = el()
+            .key(*key)
+            .grow(1.0)
+            .h_full()
+            .center()
+            .radius(radii::CONTROL)
+            .on_press(move |st: &mut AppState, tx: &mut Tx| on_select(st, val, tx))
+            .child(
+                text(label.clone())
+                    .font(fonts::BUTTON)
+                    .color(if is_active {
+                        p.text_primary
+                    } else {
+                        p.text_secondary
+                    }),
+            );
+        fg_row = fg_row.child(btn);
     }
 
-    track
+    el().key(format!("seg-track-{id}"))
+        .w_full()
+        .h(38.0)
+        .radius(radii::CONTROL + 2.0)
+        .fill(p.surface_2)
+        .border(1.0, p.border_subtle)
+        .child(bg_row)
+        .child(fg_row)
 }
 
 /// Clean filled text field (no metallic rim noise).

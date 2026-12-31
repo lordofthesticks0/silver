@@ -798,7 +798,7 @@ impl AppState {
         if let Some(nid) = pending_notif {
             self.open_real_builder_for_notification(nid);
         } else {
-            self.set_toast("Tutorial complete — tap any notification to build a rule", BezelAccent::Verdigris);
+            self.set_toast("All set! Tap any alert in Inbox to teach Silver.", BezelAccent::Verdigris);
         }
     }
 
@@ -1027,7 +1027,7 @@ impl AppState {
                 self.refresh_all();
                 self.set_toast(
                     format!(
-                        "Rule saved · {} parsed, {} ignored",
+                        "Saved! Caught {}, skipped {}",
                         stats.parsed, stats.ignored
                     ),
                     BezelAccent::Verdigris,
@@ -1045,7 +1045,7 @@ impl AppState {
                 self.refresh_all();
                 self.set_toast(
                     format!(
-                        "Scanned {} · {} parsed · {} ignored",
+                        "Checked {} · caught {}, skipped {}",
                         stats.scanned, stats.parsed, stats.ignored
                     ),
                     BezelAccent::SilverBright,
@@ -1362,7 +1362,7 @@ impl AppState {
         } else if stats.ignored > 0 {
             self.set_toast("Captured & matched Ignore rule", BezelAccent::Silver);
         } else {
-            self.set_toast("Captured into Inbox — tap to build a rule", BezelAccent::Amber);
+            self.set_toast("Saved to Inbox — tap it to teach Silver", BezelAccent::Amber);
         }
     }
 

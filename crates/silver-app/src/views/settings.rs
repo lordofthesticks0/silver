@@ -484,7 +484,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
     let mut rules_list = col().w_full();
     if s.rules.is_empty() {
         rules_list = rules_list.padding(16.0).child(
-            text("No rules yet. Open any notification in Inbox to visually highlight Amount and Anchors.")
+            text("No rules yet. Tap any bank alert in Inbox and pick the price and clue words.")
                 .w_full()
                 .wrap()
                 .font(fonts::CAPTION)
@@ -622,8 +622,8 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .child(
             settings_action_row(
                 "replay-tutorial-btn",
-                "Replay 20s Tutorial",
-                "Practice visual token extraction",
+                "Replay Quick Guide",
+                "Learn how to teach Silver in 20 seconds",
                 p,
                 false,
             )

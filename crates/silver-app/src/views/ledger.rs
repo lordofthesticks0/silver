@@ -378,7 +378,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                             .on_press(|st: &mut AppState| st.load_demo_dataset()),
                     )
                     .child(
-                        tonal_button("empty-open-tutorial", "20s Tutorial", p, None)
+                        tonal_button("empty-open-tutorial", "Quick Guide", p, None)
                             .on_press(|st: &mut AppState| st.open_tutorial()),
                     ),
             );

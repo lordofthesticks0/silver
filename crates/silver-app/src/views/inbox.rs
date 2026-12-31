@@ -43,7 +43,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                         ),
                 )
                 .child(
-                    tonal_button("inbox-tutorial-btn", "20s Tutorial", p, None)
+                    tonal_button("inbox-tutorial-btn", "Quick Guide", p, None)
                         .on_press(|st: &mut AppState| st.open_tutorial()),
                 ),
         )
@@ -52,7 +52,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(
-                    tonal_button("inbox-reparse-btn", "Re-parse Queue", p, None)
+                    tonal_button("inbox-reparse-btn", "Check Again", p, None)
                         .grow(1.0)
                         .on_press(|st: &mut AppState, tx: &mut Tx| {
                             tx.haptic(Haptic::Impact(rune::ImpactStrength::Light));
@@ -262,7 +262,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                         .child(if is_actionable {
                             inline_pill(
                                 format!("build-rule-{nid}"),
-                                "Build rule",
+                                "Teach Silver",
                                 p,
                                 Some(BezelAccent::SilverBright),
                             )

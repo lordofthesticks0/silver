@@ -6,17 +6,17 @@ use crate::number::{normalize_currency, parse_amount_minor, NumberParseError};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum CompileError {
-    #[error("mark an Amount token before saving this rule")]
+    #[error("Tap the price number first")]
     MissingAmount,
-    #[error("mark at least one Anchor token for an Ignore rule")]
+    #[error("Pick at least one clue word to skip")]
     MissingAnchorForIgnore,
-    #[error("a rule can only have one Amount token")]
+    #[error("Pick only one price number")]
     MultipleAmounts,
-    #[error("a rule can only have one Currency token")]
+    #[error("Pick only one currency (like Rp or $)")]
     MultipleCurrencies,
-    #[error("invalid regex: {0}")]
+    #[error("Invalid regex: {0}")]
     InvalidRegex(String),
-    #[error("custom regex must contain a (?P<amount>...) capture group for non-ignore rules")]
+    #[error("Custom regex needs a (?P<amount>...) group")]
     MissingAmountGroup,
 }
 
