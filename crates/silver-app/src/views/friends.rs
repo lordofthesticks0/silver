@@ -471,11 +471,14 @@ pub fn link_repayment_overlay(
                     .center_y()
                     .grow(1.0)
                     .shrink()
+                    .min_w(0.0)
                     .child(silver_checkbox(checked, BezelAccent::Gold, p))
                     .child(
                         text(sp.transaction_notes.clone())
                             .font(fonts::BODY)
                             .color(p.text_primary)
+                            .grow(1.0)
+                            .shrink()
                             .wrap(),
                     ),
             )
@@ -532,11 +535,14 @@ pub fn link_repayment_overlay(
                         .center_y()
                         .grow(1.0)
                         .shrink()
+                        .min_w(0.0)
                         .child(silver_checkbox(selected, BezelAccent::Verdigris, p))
                         .child(
                             text(inc.transaction.notes.clone())
                                 .font(fonts::BODY)
                                 .color(p.text_primary)
+                                .grow(1.0)
+                                .shrink()
                                 .wrap(),
                         ),
                 )

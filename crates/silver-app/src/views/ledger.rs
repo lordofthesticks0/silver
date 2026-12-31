@@ -85,7 +85,6 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], p.divider)
         .press(p.surface_pressed)
-        .radius(radii::CONTROL)
         .on_press(|st: &mut AppState, tx: &mut Tx| st.switch_tab(Tab::Friends, tx))
         .child(
             row()
@@ -445,7 +444,8 @@ fn metric_tile(
     col()
         .grow(1.0)
         .shrink()
-        .px(10.0)
+        .min_w(0.0)
+        .px(9.0)
         .py(9.0)
         .gap(4.0)
         .radius(radii::CONTROL + 2.0)
@@ -457,7 +457,11 @@ fn metric_tile(
                 .child(el().size(5.5, 5.5).radius(radii::PILL).fill(dot_color))
                 .child(text(label).font(fonts::MICRO).color(p.text_muted)),
         )
-        .child(text(value).font(fonts::AMOUNT_SM).color(value_color))
+        .child(
+            text(value)
+                .font(rune::TextStyle::new(12.0, 600.0).features("'tnum' 1"))
+                .color(value_color),
+        )
 }
 
 fn transaction_row(
@@ -639,19 +643,26 @@ pub fn manual_tx_overlay(
     for cur in ["IDR", "USD", "SGD", "EUR", "MYR"] {
         let active = modal.currency == cur;
         cur_row = cur_row.child(
-            tonal_button(
-                format!("manual-cur-{cur}"),
-                cur,
-                p,
-                if active { Some(BezelAccent::SilverBright) } else { None },
-            )
-            .h(32.0)
-            .px(11.0)
-            .on_press(move |st: &mut AppState| {
-                if let Some(m) = st.manual_tx_modal.as_mut() {
-                    m.currency = cur.to_string();
-                }
-            }),
+            el().key(format!("manual-cur-{cur}"))
+                .grow(1.0)
+                .h(32.0)
+                .center()
+                .radius(radii::CONTROL)
+                .fill(if active { p.cta_bg } else { p.surface_3 })
+                .press(p.surface_pressed)
+                .press_scale(0.96)
+                .press_motion(motion::SNAP, motion::SNAP)
+                .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.haptic(Haptic::Selection);
+                    if let Some(m) = st.manual_tx_modal.as_mut() {
+                        m.currency = cur.to_string();
+                    }
+                })
+                .child(
+                    text(cur)
+                        .font(fonts::BUTTON)
+                        .color(if active { p.cta_fg } else { p.text_secondary }),
+                ),
         );
     }
 
@@ -660,19 +671,26 @@ pub fn manual_tx_overlay(
         let cid = cat.id;
         let active = modal.category_id == Some(cid);
         cat_row = cat_row.child(
-            tonal_button(
-                format!("manual-cat-{cid}"),
-                cat.name.clone(),
-                p,
-                if active { Some(BezelAccent::SilverBright) } else { None },
-            )
-            .h(32.0)
-            .px(11.0)
-            .on_press(move |st: &mut AppState| {
-                if let Some(m) = st.manual_tx_modal.as_mut() {
-                    m.category_id = Some(cid);
-                }
-            }),
+            el().key(format!("manual-cat-{cid}"))
+                .px(12.0)
+                .h(32.0)
+                .center()
+                .radius(radii::CONTROL)
+                .fill(if active { p.cta_bg } else { p.surface_3 })
+                .press(p.surface_pressed)
+                .press_scale(0.96)
+                .press_motion(motion::SNAP, motion::SNAP)
+                .on_press(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.haptic(Haptic::Selection);
+                    if let Some(m) = st.manual_tx_modal.as_mut() {
+                        m.category_id = Some(cid);
+                    }
+                })
+                .child(
+                    text(cat.name.clone())
+                        .font(fonts::CAPTION)
+                        .color(if active { p.cta_fg } else { p.text_secondary }),
+                ),
         );
     }
 

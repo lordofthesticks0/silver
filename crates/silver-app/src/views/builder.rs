@@ -672,6 +672,12 @@ fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
             .color(p.text_muted)
     };
 
+    let clean_title = step
+        .title()
+        .split_once(" — ")
+        .map(|(_, rest)| rest)
+        .unwrap_or_else(|| step.title());
+
     let card = col()
         .key("tutorial-banner")
         .w_full()
@@ -687,7 +693,7 @@ fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
                 .child(icon(&icons::SPARKLES, 15.0).color(p.text_secondary)),
         )
         .child(
-            text(step.title())
+            text(clean_title)
                 .font(fonts::CARD_TITLE)
                 .color(p.text_primary),
         )
@@ -731,7 +737,7 @@ fn tutorial_live_preview(s: &AppState, p: SilverPalette) -> El {
         } else if false_positive {
             (&icons::ALERT, "False positive — add anchors".into(), p.danger)
         } else if !mock.is_real_payment {
-            (&icons::CHECK, "Ignored ✓".into(), p.text_muted)
+            (&icons::CHECK, "Ignored".into(), p.text_muted)
         } else {
             (&icons::INFO, "Waiting".into(), p.text_secondary)
         };

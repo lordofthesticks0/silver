@@ -230,6 +230,7 @@ fn kill_detection_banner(s: &AppState, p: SilverPalette) -> El {
         .w_full()
         .fill(p.amber_tint)
         .radius(radii::INNER)
+        .clip_rounded(radii::INNER)
         .border(1.0, p.amber.alpha(0.28))
         .transition(motion::card_enter())
         .child(
@@ -448,6 +449,7 @@ fn toast_overlay(msg: &str, accent: BezelAccent, p: SilverPalette, top_offset: f
         .max_w(350.0)
         .fill(p.surface_2)
         .radius(radii::INNER)
+        .clip_rounded(radii::INNER)
         .border(1.0, p.border_subtle)
         .box_shadow(p.header_stuck_shadow())
         .transition(motion::toast_transition())
@@ -609,7 +611,7 @@ pub fn icon_button(
 /// Real animated toggle switch (44x26 track + sliding 20x20 thumb).
 pub fn silver_switch(key: impl Into<String>, checked: bool, p: SilverPalette) -> El {
     let track_bg = if checked { p.verdigris } else { p.surface_3 };
-    let thumb_x = if checked { 21.0 } else { 3.0 };
+    let thumb_x = if checked { 20.0 } else { 2.0 };
     let thumb_col = if checked {
         Color::srgb(0xFFFFFF)
     } else {

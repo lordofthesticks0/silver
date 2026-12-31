@@ -147,6 +147,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             col()
                 .grow(1.0)
                 .shrink()
+                .min_w(0.0)
                 .gap(2.0)
                 .child(
                     text("Notification Access")
@@ -154,9 +155,10 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         .color(p.text_primary),
                 )
                 .child(
-                    text("Isolated :listener process · zero GPU memory")
+                    text("Isolated :listener · zero GPU memory")
                         .font(fonts::CAPTION)
-                        .color(p.text_muted),
+                        .color(p.text_muted)
+                        .wrap(),
                 ),
         )
         .child(

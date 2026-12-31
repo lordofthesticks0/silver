@@ -65,8 +65,8 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 ),
         );
 
-    // Status filter chips (tonal, selected = solid silver pill)
-    let mut filter_row = row().w_full().gap(6.0).flex_wrap();
+    // Status filter chips (single-line horizontal strip — zero orphan wrap)
+    let mut filter_row = row().gap(6.0);
     for filter in [
         InboxFilter::Actionable,
         InboxFilter::Pending,
@@ -77,7 +77,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
         let active = s.inbox_filter == filter;
         filter_row = filter_row.child(
             el().key(format!("inbox-filter-{filter:?}"))
-                .px(12.0)
+                .px(11.0)
                 .h(30.0)
                 .center()
                 .radius(radii::PILL)
@@ -97,9 +97,14 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 ),
         );
     }
+    let filter_strip = el()
+        .w_full()
+        .scroll_x()
+        .scroll_edge_fade(12.0)
+        .child(filter_row);
 
-    // App filter row
-    let mut app_row = row().w_full().gap(6.0).flex_wrap();
+    // App filter strip (single-line horizontal scroll)
+    let mut app_row = row().gap(6.0);
     let all_apps_active = s.inbox_app_filter.is_none();
     app_row = app_row.child(
         el().key("inbox-app-all")
@@ -145,6 +150,11 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 ),
         );
     }
+    let app_strip = el()
+        .w_full()
+        .scroll_x()
+        .scroll_edge_fade(12.0)
+        .child(app_row);
 
     let items = s.filtered_notifications();
     let mut content = col()
@@ -155,7 +165,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 .key("inbox-summary-card")
                 .transition(motion::card_enter()),
         )
-        .child(col().w_full().gap(8.0).child(filter_row).child(app_row));
+        .child(col().w_full().gap(8.0).child(filter_strip).child(app_strip));
 
     if items.is_empty() {
         let empty = col()
