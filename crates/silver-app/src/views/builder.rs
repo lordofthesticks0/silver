@@ -127,7 +127,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 icon(&icons::CHEVRON_DOWN, 16.0)
                     .color(p.text_muted)
                     .rotate(if b.config_expanded { PI } else { 0.0 })
-                    .rotate_motion(motion::UI),
+                    .rotate_motion(motion::disclose()),
             );
 
         let name_field = flat_text_field(
@@ -197,7 +197,7 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             .child(
                 el().key("builder-config-body")
                     .w_full()
-                    .animated_height_auto(b.config_expanded, motion::UI)
+                    .animated_height_auto(b.config_expanded, motion::disclose())
                     .child(config_body),
             );
 
@@ -238,8 +238,8 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                     .radius(radii::CONTROL - 2.0)
                     .fill(bg)
                     .press(p.surface_pressed)
-                    .press_scale(0.96)
-                    .press_motion(motion::SNAP, motion::SNAP)
+                    .press_scale(0.97)
+                    .press_motion(motion::press(), motion::press())
                     .on_press(move |st: &mut AppState, tx: &mut Tx| {
                         tx.haptic(Haptic::Selection);
                         st.builder_set_selected_role(role);
@@ -308,7 +308,6 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .radius(radii::INNER)
                 .fill(p.surface_2)
                 .border(1.0, p.border_subtle)
-                .transition(motion::popover_transition())
                 .child(
                     row()
                         .w_full()
@@ -392,9 +391,8 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 chip_bg
             })
             .press(p.surface_pressed)
-            .press_scale(0.95)
-            .press_motion(motion::SNAP, motion::SNAP)
-            .motion(motion::SNAP)
+            .press_scale(0.96)
+            .press_motion(motion::press(), motion::press())
             .on_press(move |st: &mut AppState, tx: &mut Tx| {
                 tx.haptic(Haptic::Selection);
                 st.builder_tap_token(idx);
@@ -526,13 +524,13 @@ pub fn builder_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                         icon(&icons::CHEVRON_DOWN, 15.0)
                             .color(p.text_muted)
                             .rotate(if b.show_compiled_regex { PI } else { 0.0 })
-                            .rotate_motion(motion::UI),
+                            .rotate_motion(motion::disclose()),
                     ),
             )
             .child(
                 el().key("builder-regex-body")
                     .w_full()
-                    .animated_height_auto(b.show_compiled_regex, motion::UI)
+                    .animated_height_auto(b.show_compiled_regex, motion::disclose())
                     .child(
                         el().w_full()
                             .px(14.0)
@@ -646,7 +644,7 @@ fn is_tutorial_hint_token(step: TutorialStep, text: &str, role: TokenRole) -> bo
 }
 
 fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
-    // Clean 3-segment silver progress bar (no gold/verdigris misuse)
+    // Clean 3-segment silver progress bar
     let mut progress_bar = row().w_full().gap(6.0);
     for num in 1..=3 {
         let filled = step == TutorialStep::Complete || step.number() >= num;
@@ -654,8 +652,7 @@ fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
             el().grow(1.0)
                 .h(3.5)
                 .radius(2.0)
-                .fill(if filled { p.text_primary } else { p.divider })
-                .motion(motion::UI),
+                .fill(if filled { p.text_primary } else { p.divider }),
         );
     }
 
@@ -663,7 +660,6 @@ fn tutorial_banner(s: &AppState, step: TutorialStep, p: SilverPalette) -> El {
         row()
             .gap(5.0)
             .center_y()
-            .transition(motion::check_burst_transition())
             .child(icon(&icons::CHECK, 14.0).color(p.verdigris))
             .child(text("READY").font(fonts::MICRO).color(p.verdigris))
     } else {

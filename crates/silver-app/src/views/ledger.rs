@@ -177,7 +177,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
     let explainer = el()
         .key("spend-explainer-box")
         .w_full()
-        .animated_height_auto(s.show_spend_explainer, motion::UI)
+        .animated_height_auto(s.show_spend_explainer, motion::disclose())
         .child(
             el().w_full()
                 .px(12.0)
@@ -230,8 +230,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
         BezelAccent::SilverBright,
         &s.light_dir,
         &s.hero_pulse,
-    )
-    .transition(motion::card_enter());
+    );
 
     let mut content = col().w_full().gap(space::SECTION_GAP).child(hero);
 
@@ -261,7 +260,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                     .h(6.0)
                     .radius(3.0)
                     .fill(tone)
-                    .motion(motion::UI),
+                    .frame_motion(motion::disclose()),
             );
         }
 
@@ -297,7 +296,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                         .h(3.0)
                         .radius(2.0)
                         .fill(tone)
-                        .motion(motion::UI),
+                        .frame_motion(motion::disclose()),
                 )
                 .child(el().grow(remainder).h(3.0));
 
@@ -339,12 +338,7 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
             );
         }
 
-        content = content.child(
-            flat_card(cat_col, p)
-                .key("category-card")
-                .transition(motion::card_enter())
-                .enter_delay(motion::card_stagger_delay(1)),
-        );
+        content = content.child(flat_card(cat_col, p).key("category-card"));
     }
 
     // 3. Flat Grouped Activity List with Sticky Date Headers
@@ -422,8 +416,6 @@ pub fn ledger_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 col()
                     .w_full()
                     .gap(6.0)
-                    .transition(motion::card_enter())
-                    .enter_delay(motion::card_stagger_delay(2 + g_idx))
                     .child(sticky_day)
                     .child(flat_card(group_box, p)),
             );
@@ -650,8 +642,8 @@ pub fn manual_tx_overlay(
                 .radius(radii::CONTROL)
                 .fill(if active { p.cta_bg } else { p.surface_3 })
                 .press(p.surface_pressed)
-                .press_scale(0.96)
-                .press_motion(motion::SNAP, motion::SNAP)
+                .press_scale(0.97)
+                .press_motion(motion::press(), motion::press())
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);
                     if let Some(m) = st.manual_tx_modal.as_mut() {
@@ -678,8 +670,8 @@ pub fn manual_tx_overlay(
                 .radius(radii::CONTROL)
                 .fill(if active { p.cta_bg } else { p.surface_3 })
                 .press(p.surface_pressed)
-                .press_scale(0.96)
-                .press_motion(motion::SNAP, motion::SNAP)
+                .press_scale(0.97)
+                .press_motion(motion::press(), motion::press())
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);
                     if let Some(m) = st.manual_tx_modal.as_mut() {

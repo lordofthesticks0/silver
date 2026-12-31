@@ -64,8 +64,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         },
         &s.light_dir,
         &s.friends_pulse,
-    )
-    .transition(motion::card_enter());
+    );
 
     // 2. Real segmented control (Owes you / Settled) with sliding thumb
     let owes_count = s
@@ -154,7 +153,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                             .on_press(|st: &mut AppState| st.show_add_friend = false),
                     ),
             );
-        content = content.child(flat_card(add_card, p).transition(motion::card_enter()));
+        content = content.child(flat_card(add_card, p));
     }
 
     // 3. Friend Rows inside flat elevation cards
@@ -180,7 +179,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             .child(text(msg).w_full().wrap().font(fonts::BODY).color(p.text_secondary));
         content = content.child(flat_card(empty, p));
     } else {
-        for (idx, fb) in visible.into_iter().enumerate() {
+        for fb in visible {
             let fid = fb.friend.id;
             let fname = fb.friend.name.clone();
             let expanded = s.expanded_friend_id == Some(fid);
@@ -284,7 +283,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                             icon(&icons::CHEVRON_DOWN, 16.0)
                                 .color(p.text_muted)
                                 .rotate(if expanded { PI } else { 0.0 })
-                                .rotate_motion(motion::UI),
+                                .rotate_motion(motion::disclose()),
                         ),
                 );
 
@@ -404,7 +403,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             let animated_detail = el()
                 .key(format!("friend-detail-{fid}"))
                 .w_full()
-                .animated_height_auto(expanded, motion::UI)
+                .animated_height_auto(expanded, motion::disclose())
                 .child(detail_inner);
 
             let card_body = col()
@@ -413,9 +412,7 @@ pub fn friends_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .child(header_row)
                 .child(animated_detail);
 
-            let mut card = flat_card(card_body, p)
-                .transition(motion::card_enter())
-                .enter_delay(motion::card_stagger_delay(idx + 1));
+            let mut card = flat_card(card_body, p);
 
             if pulsed {
                 card = card
@@ -456,7 +453,7 @@ pub fn link_repayment_overlay(
             .center_y()
             .gap(10.0)
             .opacity(if checked { 1.0 } else { 0.58 })
-            .opacity_motion(motion::SNAP)
+            .opacity_motion(motion::micro())
             .on_press(move |st: &mut AppState, tx: &mut Tx| {
                 tx.haptic(Haptic::Selection);
                 if let Some(m) = st.link_repayment_modal.as_mut()
@@ -522,7 +519,7 @@ pub fn link_repayment_overlay(
                 .center_y()
                 .gap(10.0)
                 .opacity(if selected { 1.0 } else { 0.58 })
-                .opacity_motion(motion::SNAP)
+                .opacity_motion(motion::micro())
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);
                     if let Some(m) = st.link_repayment_modal.as_mut() {

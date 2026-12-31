@@ -83,9 +83,8 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
                 .radius(radii::PILL)
                 .fill(if active { p.cta_bg } else { p.surface_2 })
                 .press(p.surface_pressed)
-                .press_scale(0.96)
-                .press_motion(motion::SNAP, motion::SNAP)
-                .motion(motion::SNAP)
+                .press_scale(0.97)
+                .press_motion(motion::press(), motion::press())
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);
                     st.inbox_filter = filter;
@@ -160,11 +159,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
     let mut content = col()
         .w_full()
         .gap(space::GROUP_GAP)
-        .child(
-            flat_card(action_card, p)
-                .key("inbox-summary-card")
-                .transition(motion::card_enter()),
-        )
+        .child(flat_card(action_card, p).key("inbox-summary-card"))
         .child(col().w_full().gap(8.0).child(filter_strip).child(app_strip));
 
     if items.is_empty() {
@@ -290,12 +285,7 @@ pub fn inbox_view(s: &AppState, p: SilverPalette, _light_angle: f32) -> El {
             list_box = list_box.child(item_row);
         }
 
-        content = content.child(
-            flat_card(list_box, p)
-                .key("inbox-list-card")
-                .transition(motion::card_enter())
-                .enter_delay(motion::card_stagger_delay(1)),
-        );
+        content = content.child(flat_card(list_box, p).key("inbox-list-card"));
     }
 
     content

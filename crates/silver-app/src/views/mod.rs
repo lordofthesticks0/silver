@@ -29,7 +29,6 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .fill(p.canvas)
-        .motion(motion::UI)
         .on_pointer_move_local(|st: &mut AppState, ev, tx: &mut Tx| {
             st.update_light_from_pointer(ev.x, ev.y, ev.w, ev.h);
             tx.live_only();
@@ -45,7 +44,6 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .pr(right + space::SCREEN_X)
             .pb(bottom_inset + 14.0)
             .pl(left + space::SCREEN_X)
-            .transition(motion::sheet_transition())
             .child(builder::builder_view(s, p, light_angle));
         root = root.child(builder_el);
         if let Some((ref msg, accent)) = s.toast {
@@ -72,7 +70,7 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         main_col = main_col.child(kill_detection_banner(s, p));
     }
 
-    // Scrollable main content viewport
+    // Scrollable main content viewport (instant native tab switching)
     let tab_body = match s.tab {
         Tab::Spend => ledger::ledger_view(s, p, light_angle),
         Tab::Inbox => inbox::inbox_view(s, p, light_angle),
@@ -80,12 +78,10 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Tab::Settings => settings::settings_view(s, p, light_angle),
     };
 
-    let tab_dir = s.tab_transition_dir;
     let tab_pane = col()
         .key(format!("tab-pane-{:?}", s.tab))
         .w_full()
         .gap(space::SECTION_GAP)
-        .transition(motion::tab_transition(tab_dir))
         .child(tab_body);
 
     let scroll_area = col()
@@ -99,7 +95,6 @@ pub fn root_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .pb(28.0)
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(18.0)
-        .child_exit(motion::tab_transition(tab_dir))
         .on_scroll_offset_state(|st: &mut AppState, pos, tx: &mut Tx| {
             let y = pos.offset[1];
             st.update_light_from_scroll(y);
@@ -190,7 +185,6 @@ fn top_header(s: &AppState, p: SilverPalette) -> El {
         .pb(if compact { 10.0 } else { 12.0 })
         .justify_between()
         .center_y()
-        .motion(motion::UI)
         .child(
             text(s.tab.title())
                 .font(title_style)
@@ -232,7 +226,6 @@ fn kill_detection_banner(s: &AppState, p: SilverPalette) -> El {
         .radius(radii::INNER)
         .clip_rounded(radii::INNER)
         .border(1.0, p.amber.alpha(0.28))
-        .transition(motion::card_enter())
         .child(
             el().w(3.5)
                 .h_full()
@@ -381,8 +374,8 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             .grow(1.0)
             .h(50.0)
             .center()
-            .press_scale(0.96)
-            .press_motion(motion::SNAP, motion::SNAP)
+            .press_scale(0.97)
+            .press_motion(motion::press(), motion::press())
             .on_press(move |st: &mut AppState, tx: &mut Tx| {
                 st.switch_tab(tab, tx);
             });
@@ -397,7 +390,7 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             let indicator = edge_bezel(
                 el().key("nav-active-pill")
                     .matched("nav-active-pill")
-                    .matched_motion(motion::UI)
+                    .matched_motion(motion::SLIDE)
                     .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()
@@ -416,12 +409,7 @@ fn bottom_nav_bar(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .center()
                 .gap(3.0)
                 .child(icon_slot)
-                .child(
-                    text(label)
-                        .font(fonts::TAB)
-                        .color(fg)
-                        .text_color_motion(motion::color_fade()),
-                ),
+                .child(text(label).font(fonts::TAB).color(fg)),
         );
 
         bar_row = bar_row.child(item);
@@ -532,9 +520,8 @@ pub fn primary_cta_button(
         .center()
         .fill(p.cta_bg)
         .press(p.cta_bg_pressed)
-        .press_scale(0.97)
-        .press_motion(motion::SNAP, motion::SNAP)
-        .motion(motion::SNAP)
+        .press_scale(0.98)
+        .press_motion(motion::press(), motion::press())
         .child(text(label.into()).font(fonts::BUTTON).color(p.cta_fg));
     edge_bezel(inner, p, BezelAccent::SilverBright, radii::INNER, 1.0, light_angle)
 }
@@ -557,9 +544,8 @@ pub fn tonal_button(
         .radius(radii::CONTROL)
         .fill(bg)
         .press(p.surface_pressed)
-        .press_scale(0.97)
-        .press_motion(motion::SNAP, motion::SNAP)
-        .motion(motion::SNAP)
+        .press_scale(0.98)
+        .press_motion(motion::press(), motion::press())
         .child(text(label.into()).font(fonts::BUTTON).color(fg))
 }
 
@@ -582,9 +568,8 @@ pub fn inline_pill(
         .fill(bg)
         .border(1.0, border_col)
         .press(p.surface_pressed)
-        .press_scale(0.96)
-        .press_motion(motion::SNAP, motion::SNAP)
-        .motion(motion::SNAP)
+        .press_scale(0.97)
+        .press_motion(motion::press(), motion::press())
         .child(text(label.into()).font(fonts::MICRO).color(fg))
 }
 
@@ -602,9 +587,8 @@ pub fn icon_button(
         .radius(radii::PILL)
         .fill(p.surface_3)
         .press(p.surface_pressed)
-        .press_scale(0.94)
-        .press_motion(motion::SNAP, motion::SNAP)
-        .motion(motion::SNAP)
+        .press_scale(0.96)
+        .press_motion(motion::press(), motion::press())
         .child(icon(ic, 17.0).color(p.text_primary))
 }
 
@@ -623,20 +607,17 @@ pub fn silver_switch(key: impl Into<String>, checked: bool, p: SilverPalette) ->
         .radius(radii::PILL)
         .fill(track_bg)
         .border(1.0, if checked { p.verdigris } else { p.border_subtle })
-        .press_scale(0.95)
-        .press_motion(motion::SNAP, motion::SNAP)
-        .motion(motion::SNAP)
         .child(
             el().absolute(0.0, 2.0)
                 .size(20.0, 20.0)
                 .radius(radii::PILL)
                 .fill(thumb_col)
                 .offset(thumb_x, 0.0)
-                .offset_motion(motion::SNAP),
+                .offset_motion(motion::SLIDE),
         )
 }
 
-/// Real animated checkbox (22x22 rounded square with SVG check icon).
+/// Real crisp checkbox (22x22 rounded square with SVG check icon — instant, no bounce).
 pub fn silver_checkbox(checked: bool, accent: BezelAccent, p: SilverPalette) -> El {
     let accent_col = p.accent_color(accent);
     let mut box_el = el()
@@ -647,19 +628,14 @@ pub fn silver_checkbox(checked: bool, accent: BezelAccent, p: SilverPalette) -> 
         .border(
             1.5,
             if checked { accent_col } else { p.text_muted.alpha(0.55) },
-        )
-        .motion(motion::SNAP);
-    if checked {
-        box_el = box_el.child(
-            icon(&icons::CHECK, 13.0)
-                .color(Color::srgb(0x090A0C))
-                .transition(motion::check_burst_transition()),
         );
+    if checked {
+        box_el = box_el.child(icon(&icons::CHECK, 13.0).color(Color::srgb(0x090A0C)));
     }
     box_el
 }
 
-/// Real segmented control with a shared track and sliding matched-geometry thumb.
+/// Real segmented control with a shared track and critically-damped sliding thumb.
 pub fn segmented_control<T: Copy + PartialEq + 'static>(
     id: &'static str,
     options: &[(T, &str, String)],
@@ -687,15 +663,13 @@ pub fn segmented_control<T: Copy + PartialEq + 'static>(
             .h_full()
             .center()
             .radius(radii::CONTROL)
-            .press_scale(0.98)
-            .press_motion(motion::SNAP, motion::SNAP)
             .on_press(move |st: &mut AppState, tx: &mut Tx| on_select(st, val, tx));
 
         if is_active {
             btn = btn.child(
                 el().key(thumb_id.clone())
                     .matched(thumb_id.clone())
-                    .matched_motion(motion::UI)
+                    .matched_motion(motion::SLIDE)
                     .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()
@@ -712,8 +686,7 @@ pub fn segmented_control<T: Copy + PartialEq + 'static>(
                     p.text_primary
                 } else {
                     p.text_secondary
-                })
-                .text_color_motion(motion::color_fade()),
+                }),
         );
         track = track.child(btn);
     }

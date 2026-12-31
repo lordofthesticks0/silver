@@ -128,8 +128,8 @@ pub fn hero_bezel(
         .f32(if palette.mode == ThemeMode::Light { 1.0 } else { 0.0 })
         .f32(intensity)
         .color(accent_color)
-        .live_vec2(light_dir.smooth(motion::SOFT))
-        .live_f32(pulse.smooth(motion::UI));
+        .live_vec2(light_dir.smooth(motion::LIGHT))
+        .live_f32(pulse.smooth(motion::SLIDE));
 
     let shader = ElementShader::new(&*BEZEL_SHADER_SPEC).uniforms(uniforms);
 

@@ -612,7 +612,7 @@ impl AppState {
         }
         self.theme = mode;
         let _ = self.db.set_setting("theme_mode", self.theme.as_str());
-        tx.color_motion(crate::motion::UI);
+        tx.color_motion(crate::motion::SLIDE);
         tx.haptic(rune::Haptic::Selection);
     }
 

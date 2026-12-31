@@ -32,7 +32,7 @@ pub fn split_modal_overlay(
     let your_ratio = (your_share as f32 / total_f).clamp(0.0, 1.0);
     let friend_ratio = (friend_total as f32 / total_f).clamp(0.0, 1.0);
 
-    // Signature 120 Hz spring-animated 6px proportion bar (Your Share vs Friends Owe You)
+    // Smooth ease-out 6px proportion bar (Your Share vs Friends Owe You — zero wobble)
     let mut split_bar = row()
         .key("split-proportion-bar")
         .w_full()
@@ -44,7 +44,7 @@ pub fn split_modal_overlay(
                 .h(6.0)
                 .radius(3.0)
                 .fill(p.text_primary)
-                .motion(motion::UI),
+                .frame_motion(motion::disclose()),
         );
     if friend_ratio > 0.001 {
         split_bar = split_bar.child(
@@ -53,7 +53,7 @@ pub fn split_modal_overlay(
                 .h(6.0)
                 .radius(3.0)
                 .fill(p.gold)
-                .motion(motion::UI),
+                .frame_motion(motion::disclose()),
         );
     }
 
@@ -108,7 +108,7 @@ pub fn split_modal_overlay(
                 .center_y()
                 .gap(10.0)
                 .opacity(if selected { 1.0 } else { 0.52 })
-                .opacity_motion(motion::SNAP)
+                .opacity_motion(motion::micro())
                 .press(p.surface_pressed)
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);

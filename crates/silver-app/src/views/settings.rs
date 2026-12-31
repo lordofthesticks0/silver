@@ -86,8 +86,8 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
                 .radius(radii::CONTROL)
                 .fill(if active { p.cta_bg } else { p.surface_2 })
                 .press(p.surface_pressed)
-                .press_scale(0.96)
-                .press_motion(motion::SNAP, motion::SNAP)
+                .press_scale(0.97)
+                .press_motion(motion::press(), motion::press())
                 .on_press(move |st: &mut AppState, tx: &mut Tx| {
                     tx.haptic(Haptic::Selection);
                     st.active_currency = cur.to_string();
@@ -122,7 +122,6 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         col()
             .w_full()
             .gap(8.0)
-            .transition(motion::card_enter())
             .child(section_label("APPEARANCE & DISPLAY", p))
             .child(flat_card(appearance_card, p)),
     );
@@ -244,7 +243,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
             icon(&icons::CHEVRON_DOWN, 16.0)
                 .color(p.text_muted)
                 .rotate(if s.show_sideload_guide { PI } else { 0.0 })
-                .rotate_motion(motion::UI),
+                .rotate_motion(motion::disclose()),
         );
 
     let adb_for_copy = adb_cmd.clone();
@@ -329,7 +328,7 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         .child(
             el().key("sideload-guide-body")
                 .w_full()
-                .animated_height_auto(s.show_sideload_guide, motion::UI)
+                .animated_height_auto(s.show_sideload_guide, motion::disclose())
                 .child(sideload_body),
         );
 
@@ -337,8 +336,6 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         col()
             .w_full()
             .gap(8.0)
-            .transition(motion::card_enter())
-            .enter_delay(motion::card_stagger_delay(1))
             .child(section_label("ANDROID LISTENER", p))
             .child(flat_card(listener_card, p)),
     );
@@ -460,8 +457,6 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         col()
             .w_full()
             .gap(8.0)
-            .transition(motion::card_enter())
-            .enter_delay(motion::card_stagger_delay(2))
             .child(
                 row()
                     .w_full()
@@ -584,8 +579,6 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         col()
             .w_full()
             .gap(8.0)
-            .transition(motion::card_enter())
-            .enter_delay(motion::card_stagger_delay(3))
             .child(section_label(
                 &format!("EXTRACTION RULES · {}", s.rules.len()),
                 p,
@@ -667,8 +660,6 @@ pub fn settings_view(s: &AppState, p: SilverPalette, light_angle: f32) -> El {
         col()
             .w_full()
             .gap(8.0)
-            .transition(motion::card_enter())
-            .enter_delay(motion::card_stagger_delay(4))
             .child(section_label("LOCAL EXPORTS & PRIVACY", p))
             .child(flat_card(exports_list, p))
             .child(
@@ -747,8 +738,8 @@ fn theme_preview_tile(
         .gap(8.0)
         .fill(if active { p.surface_2 } else { p.surface_1 })
         .press(p.surface_pressed)
-        .press_scale(0.97)
-        .press_motion(motion::SNAP, motion::SNAP)
+        .press_scale(0.98)
+        .press_motion(motion::press(), motion::press())
         .on_press(move |st: &mut AppState, tx: &mut Tx| st.set_theme(target_mode, tx))
         .child(preview_swatch)
         .child(

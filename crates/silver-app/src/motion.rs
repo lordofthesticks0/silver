@@ -1,95 +1,65 @@
-//! Centralized motion tokens and choreography primitives for Silver.
+//! Restraint-first motion primitives for Silver.
 //!
-//! All transitions honour Rune's built-in Reduce Motion handling (fading in place
-//! with short opacity curves when reduced motion is active).
+//! Springs are critically damped (`damping = 1.0`, zero bounce/overshoot) and reserved
+//! strictly for physical sliders (switches, segmented thumbs, nav indicator), bottom sheets,
+//! and the GPU metallic light vector. Everything else uses short ease-out tweens or lands
+//! instantaneously.
 
-use rune::{Anim, Curve, Cycle, Easing, Spring, SpringPair, Stagger, Transition};
+use rune::{Anim, Curve, Cycle, Easing, Spring, SpringPair, Transition};
 
-/// Snappy physical spring for taps, switches, and checkboxes.
-pub const SNAP: Spring = Spring::new(0.18, 0.90);
+/// Critically damped spring (`bounce = 0.0`, zero overshoot) for physical sliders (switches, segmented thumbs, nav indicator).
+pub const SLIDE: Spring = Spring::new(0.20, 0.0);
 
-/// Standard UI spring for segmented thumbs, nav indicator, chevrons, and bar widths.
-pub const UI: Spring = Spring::new(0.28, 0.86);
+/// Critically damped spring (`bounce = 0.0`) for bottom sheets (drag release & slide-in).
+pub const SHEET: Spring = Spring::new(0.28, 0.0);
 
-/// Sheet and page-level transition spring.
-pub const SHEET: Spring = Spring::new(0.38, 0.88);
+/// Smooth critically damped spring (`bounce = 0.0`) strictly for the GPU bezel specular light vector.
+pub const LIGHT: Spring = Spring::new(0.35, 0.0);
 
-/// Soft spring for ambient light, hero updates, and gentle settles.
-pub const SOFT: Spring = Spring::new(0.55, 0.92);
+/// Fast tactile press tween (90 ms ease-out, zero bounce).
+pub fn press() -> Anim {
+    Curve::tween(0.09, Easing::EASE_OUT).into()
+}
 
-/// Quick colour cross-fade (250 ms ease-out) for theme switches and state tints.
+/// Fast opacity / tint micro-tween (130 ms ease-out).
+pub fn micro() -> Anim {
+    Curve::tween(0.13, Easing::EASE_OUT).into()
+}
+
+/// Clean disclosure height / chevron / proportion-bar tween (200 ms ease-out, no spring wobble).
+pub fn disclose() -> Anim {
+    Curve::tween(0.20, Easing::EASE_OUT).into()
+}
+
+/// Smooth color cross-fade for theme switching (180 ms ease-out).
 pub fn color_fade() -> Anim {
-    Curve::tween(0.25, Easing::EASE_OUT).into()
+    Curve::tween(0.18, Easing::EASE_OUT).into()
 }
 
-/// Fast press color highlight (120 ms).
-pub fn press_fade() -> Anim {
-    Curve::tween(0.12, Easing::EASE_OUT).into()
-}
-
-/// Stagger calculator for card entrances (30 ms per item, clamped to first 6).
-pub fn card_stagger_delay(index: usize) -> f32 {
-    let clamped = index.min(6);
-    Stagger::new(0.03).delay(clamped, 7)
-}
-
-/// Card entrance transition: subtle 8 pt rise + opacity fade, faster exit.
-pub fn card_enter() -> Transition {
-    Transition::offset(0.0, 8.0)
-        .combined(Transition::opacity())
-        .springs(SpringPair::with_exit_ratio(UI, 0.78))
-}
-
-/// Directional tab switch transition (±12 pt horizontal slide + opacity fade).
-/// `direction`: `+1.0` when moving right (higher tab index), `-1.0` when moving left.
-pub fn tab_transition(direction: f32) -> Transition {
-    let dx = if direction >= 0.0 { 12.0 } else { -12.0 };
-    Transition::asymmetric(
-        Transition::offset(dx, 0.0).combined(Transition::opacity()),
-        Transition::offset(-dx * 0.75, 0.0).combined(Transition::opacity()),
-    )
-    .springs(SpringPair::with_exit_ratio(UI, 0.76))
-}
-
-/// Bottom sheet slide-up entrance and faster slide-down exit.
+/// Bottom sheet slide-up entrance and faster slide-down exit (critically damped, zero bounce).
 pub fn sheet_transition() -> Transition {
-    Transition::offset(0.0, 320.0)
+    Transition::offset(0.0, 260.0)
         .combined(Transition::opacity())
-        .springs(SpringPair::with_exit_ratio(SHEET, 0.78))
+        .springs(SpringPair::with_exit_ratio(SHEET, 0.72))
 }
 
 /// Modal backdrop scrim fade.
 pub fn scrim_transition() -> Transition {
-    Transition::opacity().springs(SpringPair::with_exit_ratio(UI, 0.75))
+    Transition::opacity().springs(SpringPair::with_exit_ratio(SLIDE, 0.75))
 }
 
-/// Top-anchored toast drop-in transition.
+/// Top-anchored toast crisp drop-in and quick exit.
 pub fn toast_transition() -> Transition {
-    Transition::offset(0.0, -16.0)
+    Transition::offset(0.0, -12.0)
         .combined(Transition::opacity())
-        .springs(SpringPair::with_exit_ratio(UI, 0.72))
+        .springs(SpringPair::with_exit_ratio(SLIDE, 0.70))
 }
 
-/// Inline contextual bar (e.g. token role inspector) reveal.
-pub fn popover_transition() -> Transition {
-    Transition::offset(0.0, -6.0)
-        .combined(Transition::opacity())
-        .combined(Transition::scale(0.97))
-        .springs(SpringPair::with_exit_ratio(SNAP, 0.80))
-}
-
-/// Subtle success burst when a tutorial step completes.
-pub fn check_burst_transition() -> Transition {
-    Transition::scale(0.65)
-        .combined(Transition::opacity())
-        .springs(SpringPair::with_exit_ratio(UI, 0.75))
-}
-
-/// Tutorial target token gentle pulse cycle (1.6 s period; holds steady under Reduce Motion).
+/// Subtle tutorial target highlight pulse (1.6 s period; steady under Reduce Motion).
 pub const TUTORIAL_PULSE_CYCLE: Cycle = Cycle {
     period: 1.6,
     phase: 0.0,
-    stops: &[(0.0, 1.0), (0.5, 0.58), (1.0, 1.0)],
+    stops: &[(0.0, 1.0), (0.5, 0.70), (1.0, 1.0)],
     still: 1.0,
     fps: Cycle::DISPLAY_RATE,
 };
